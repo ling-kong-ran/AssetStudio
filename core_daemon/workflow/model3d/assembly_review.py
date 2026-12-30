@@ -443,6 +443,50 @@ def checked_finishes(raw, palette, locks, validate_full):
     raise ai.Repair("; ".join(item["error"] for item in problems.values()), task, restore)
 
 
+def editable_shapes(state, files, ctx):
+    """Make indexed operations available on demand, without embedding the whole scene in the prompt."""
+    from . import inspection, module_build
+
+    docs, sources = {}, {}
+    for cid in state["order"]:
+        part = (state.get("built") or {}).get(cid) or {}
+        if (part.get("backend") != "procedural" or not part.get("constructionSha256")
+                or (part.get("checks") or {}).get("ok") is not True
+                or not (part.get("viewReview") or {}).get("passed")):
+            continue
+        recipe = inspection.read_recipe(cid, part, with_model=True)
+        docs[cid] = {"previous": dict(enumerate(recipe["solids"])), "sizeMetres": recipe["size"],
+                     "finishes": list(recipe["palette"])}
+        sources[cid] = {"solids": recipe["solids"], "sha256": part["constructionSha256"],
+                        "modelSha256": part["sha256"]}
+    if sources:
+        from ... import shared_files
+
+        path = ctx.new_dir() / "assembly_geometry.json"
+        shared_files.write_text(path, json.dumps({"parts": docs, "fields": module_build.PATCH_FIELDS,
+                                                 "operations": module_build.OPERATIONS},
+                                                ensure_ascii=False, allow_nan=False, separators=(",", ":")))
+        files[path.name] = path
+    return sources
+
+
+def shape_proposals(raw, verdict, sources):
+    """Only an explicit geometry finding may authorize an edit to the inspected prototype."""
+    from . import part_views
+
+    patches = raw.get("shapePatches", {})
+    if not isinstance(patches, dict) or not patches.keys() <= sources.keys():
+        raise ValueError("shapePatches must be keyed by an id in assembly_geometry.json.")
+    proposals = {}
+    for cid, patch in patches.items():
+        changes = [i for i in verdict["issues"] if i["componentId"] == cid]
+        if not changes or any(i["from"] != "shape" for i in changes) or cid in verdict["missing"]:
+            raise ValueError(f"{cid}: shapePatches requires only shape issues on an existing part.")
+        proposals[cid] = {**part_views.checked_shape_patch(patch, sources[cid]),
+                          "modelSha256": sources[cid]["modelSha256"]}
+    return proposals
+
+
 def validate(raw, verdict, lists):
     from .module_build import _reviews
 

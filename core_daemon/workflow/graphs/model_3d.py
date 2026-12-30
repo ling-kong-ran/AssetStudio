@@ -91,7 +91,7 @@ MAIN_NODES = (
     _node(plan, "split", tr("确定整体或分件"), "plan", by="ai", next="blockout", routes=("split",),
           when=NEW,
           saves=tr("零件清单"), redo=tr("一次规划"),
-          writes=("components", "order", "targetLength", "measurement", "projectionSeeds", "pipelineDrawings", "drawingJobs"),
+          writes=("components", "order", "targetLength", "measurement", "projectionSeeds", "pipelineDrawings", "drawingJobs", "budget"),
           skills=("assetstudio-part-sheets/workflow-nodes#split",)),
     _node(blockout, "blockout", tr("搭粗模"), "plan", next="wait_sheets", routes=("split", "blockout", "wait_views"),
           when=NEW,
@@ -140,8 +140,8 @@ MAIN_NODES = (
           reads=("components", "order"), writes=("budget",), skills=("assetstudio-modeling/workflow-nodes#budget",)),
     _delivery("repair", tr("修复几何"), tr("修好的模型"), tr("这一步"), "retopo",
           reads=("master",), writes=("repaired",)),
-    _delivery("retopo", tr("重拓扑"), tr("低模"), tr("这一步"), "low_uv",
-          reads=("master", "repaired", "budget"), writes=("low",)),
+    _delivery("retopo", tr("重拓扑"), tr("低模"), tr("这一步"), "low_uv", ("retopo",),
+          reads=("master", "repaired", "budget", "qa", "qaRound"), writes=("low", "qa", "qaRound")),
     _node(game_surface,"low_uv",tr("低模 UV 展开"),"delivery",when=DELIVER,saves=tr("材质与烘焙 UV"),redo=tr("这一步"),next="bake",
           reads=("master", "low"), writes=("lowUV",)),
     _delivery("bake", tr("高低模烘焙"), tr("交付贴图"), tr("这一步"), "paint",
@@ -151,9 +151,9 @@ MAIN_NODES = (
     _delivery("lod", tr("生成 LOD"), tr("LOD 各级"), tr("这一步"), "collider",
           reads=("master", "low", "baked"), writes=("lods",)),
     _delivery("collider", tr("碰撞体"), tr("碰撞体"), tr("这一步"), "qa",
-          reads=("master",), writes=("colliders",)),
+          reads=("master", "budget", "lods"), writes=("colliders",)),
     _delivery("qa", tr("交付体检"), tr("体检报告"), tr("这一步"), "pack", ("retopo",),
-          reads=("master", "lods", "colliders"), writes=("qa",)),
+          reads=("master", "lods", "colliders", "budget"), writes=("qa", "colliders")),
     _delivery("pack", tr("引擎打包"), tr("引擎包"), tr("这一步"), "engine",
           reads=("master", "lods", "qa"), writes=("package",)),
     _delivery("engine", tr("引擎内验证"), tr("导入报告、截图"), tr("这一步"), None,
@@ -312,6 +312,9 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     # existing one (see plan.intake). A given value must be one of the known types.
     asset_type = plan.requested_asset_type(data.get("assetType"))
     kind = plan.kind_of(data)
+    if data.get("budget") is not None and (not isinstance(data["budget"], dict)
+            or type(data["budget"].get("includeColliders", True)) is not bool):
+        raise _fail(tr("任务参数无效"))
     if type(data.get("masterOnly", False)) is not bool:
         raise _fail(tr("只交付高模母版需要使用布尔值"))
     if data.get("masterOnly"):

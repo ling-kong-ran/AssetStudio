@@ -1,4 +1,6 @@
 {
+  "本次交付不需要碰撞体": "Bu teslimat için çarpışma hacmi gerekmiyor",
+  "已采用整机复核提出的局部造型修改，将重新渲染复查。": "Montaj incelemesinde önerilen yerel şekil değişikliği uygulandı. Parça yeniden işlenip kontrol edilecek.",
   "安装约束已锁定全部位置，程序校准后仍未通过。请检查前景蒙版或修改装配约束。{issue}": "Tüm konumlar sabit. Otomatik kalibrasyon sorunu çözemedi. Ön plan maskesini veya montaj kısıtlarını kontrol edin. {issue}",
   "此 CLI 不支持节点模型参数": "Bu CLI düğüme özel model seçimini desteklemiyor",
   "节点模型参数无效": "Düğüm modeli seçenekleri geçersiz",

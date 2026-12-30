@@ -518,9 +518,11 @@ def _interface_peers(state, row):
     previous = row.get("previous") or {}
     review = previous.get("viewReview") or {}
     contacts = (previous.get("checks") or {}).get("dryRunContacts") or {}
-    if (row.get("start") != "shape" or review.get("passed") is not False
-            or not review.get("faults") or not any(f["fix"] == "shape" for f in review["faults"])
-            or row.get("request") != part_views.feedback(review["faults"]) or contacts.get("ok") is not True):
+    assembly_edit = row.get("assemblyPatch") and review.get("passed") is True
+    returned = (review.get("passed") is False and review.get("faults")
+                and any(f["fix"] == "shape" for f in review["faults"])
+                and row.get("request") == part_views.feedback(review["faults"]))
+    if row.get("start") != "shape" or not (assembly_edit or returned) or contacts.get("ok") is not True:
         return {}
     siblings = state.get("siblingBuilt") or {}
     return {cid: siblings[cid] for cid in row["component"].get("dependsOn") or []
@@ -543,43 +545,84 @@ def _finish_boards(state, active):
     return True
 
 
-def _reviewed_shape(ctx, state, active, previous):
-    """A complete proposed change replaces only the design call. Every delivery gate still runs."""
+def _camera_request(row, report):
+    """After an assembly revision, distinguish the camera's own subsequent correction."""
+    return (not row.get("assemblyRevision")
+            or bool(row.get("fromComparison") and row["fromComparison"] == report.get("comparisonSha256")))
+
+
+def _assembly_source(cid, row, previous):
     from . import part_views
 
-    if (len(active) != 1 or state.get("round") or state.get("corrections") or state.get("finishLocks")
-            or state.get("circled") or gates.retrying()):
-        return {}
-    cid, = active
-    row = state["members"][cid]
+    proposal = row["assemblyPatch"]
     prior = row.get("previous") or {}
-    if (not (prior.get("viewReview") or {}).get("shapePatch") or row.get("start") != "shape"
-            or not row.get("comparison") or row.get("assemblyRevision") or row.get("orbitPictures")
-            or row.get("circled") or row.get("finishTransfer") or cid not in previous):
-        return {}
-    report = part_views.previous_report(row)
-    if (not report.get("faults") or any(f["fix"] != "shape" for f in report["faults"])
-            or row.get("request") != part_views.feedback(report["faults"])):
-        return {}
-    if not prior.get("constructionSha256") or report.get("shapeSourceSha256") != prior["constructionSha256"]:
+    if (not isinstance(proposal, dict) or not proposal.get("shapePatch")
+            or proposal.get("componentId") != cid or row["component"]["id"] != cid
+            or not row.get("assemblyRevision") or row["assemblyRevision"] != proposal.get("assemblyRevision")
+            or row.get("request") != proposal.get("request") or row.get("start") != "shape"
+            or row.get("circled") or row.get("orbitPictures") or row.get("finishTransfer")
+            or prior.get("backend") != "procedural" or not row.get("comparison")
+            or (prior.get("checks") or {}).get("ok") is not True
+            or not prior.get("sha256") or proposal.get("modelSha256") != prior["sha256"]
+            or not prior.get("constructionSha256") or proposal.get("shapeSourceSha256") != prior["constructionSha256"]):
+        raise assemble._review_changed()
+    if not part_views.previous_report(row)["passed"]:
         raise part_views._missing(cid)
-    recipe = inspection.read_recipe(cid, prior, with_model=True)
-    if recipe["solids"] != previous[cid]:
-        raise part_views._missing(cid)
-    if recipe["palette"] != solid_surfaces.validate_palette(state["design"]["palette"]):
+    recipe, _ = inspection.finish_recipe(cid, prior)
+    if recipe["solids"] != previous.get(cid):
+        raise assemble._review_changed()
+    return recipe
+
+
+def _reviewed_shape(ctx, state, active, previous):
+    """Replace only the design call for each bound proposal. Every delivery gate still runs."""
+    from . import part_views
+
+    if state.get("round") or state.get("corrections") or state.get("circled"):
         return {}
-    try:
-        proposal = {"patches": {cid: report["shapePatch"]}}
-        answer = _validate_answer(proposal, state, active, previous)
-        if answer[cid]["solids"] == previous[cid]:
-            raise ValueError("The proposed operations are unchanged.")
-    except ValueError as exc:
-        ctx.doubt({"nodeId": "module_shape", "componentId": cid, "tried": 1,
-                   "what": tr("部件 {id} 的局部造型修改未通过校验，已交给建模步骤修正。{reason}",
-                              id=cid, reason=str(exc))})
-        return {}
-    ctx.log(tr("已采用逐角复核提出的局部造型修改，将重新渲染复查。"))
-    return answer
+    retrying = gates.retrying()
+    selected = {}
+    for cid in active:
+        row = state["members"][cid]
+        prior = row.get("previous") or {}
+        if "assemblyPatch" in row:
+            recipe = _assembly_source(cid, row, previous)
+            if retrying:
+                continue  # Explicit retry asks for a fresh design after a failed compilation.
+            patch = row["assemblyPatch"]["shapePatch"]
+        else:
+            if (retrying or not (prior.get("viewReview") or {}).get("shapePatch") or row.get("start") != "shape"
+                    or not row.get("comparison") or state.get("finishLocks") or row.get("orbitPictures")
+                    or row.get("circled") or row.get("finishTransfer") or cid not in previous):
+                continue
+            report = part_views.previous_report(row)
+            if (not _camera_request(row, report) or not report.get("faults")
+                    or any(f["fix"] != "shape" for f in report["faults"])
+                    or row.get("request") != part_views.feedback(report["faults"])):
+                continue
+            if not prior.get("constructionSha256") or report.get("shapeSourceSha256") != prior["constructionSha256"]:
+                raise part_views._missing(cid)
+            recipe = inspection.read_recipe(cid, prior, with_model=True)
+            if recipe["solids"] != previous[cid]:
+                raise part_views._missing(cid)
+            if recipe["palette"] != solid_surfaces.validate_palette(state["design"]["palette"]):
+                continue
+            patch = report["shapePatch"]
+        ctx.check_cancelled()
+        try:
+            answer = _validate_answer({"patches": {cid: patch}}, state, [cid], {cid: previous[cid]},
+                                      shape_source=recipe)
+            if answer[cid]["solids"] == previous[cid]:
+                raise ValueError("The proposed operations are unchanged.")
+        except ValueError as exc:
+            ctx.doubt({"nodeId": "module_shape", "componentId": cid, "tried": 1,
+                       "what": tr("部件 {id} 的局部造型修改未通过校验，已交给建模步骤修正。{reason}",
+                                  id=cid, reason=str(exc))})
+            continue
+        selected[cid] = answer[cid]
+        ctx.log(tr("已采用整机复核提出的局部造型修改，将重新渲染复查。") if "assemblyPatch" in row
+                else tr("已采用逐角复核提出的局部造型修改，将重新渲染复查。"))
+    return selected
 
 
 def _reviewed_finishes(state, active, previous):
@@ -596,7 +639,7 @@ def _reviewed_finishes(state, active, previous):
         report = part_views.previous_report(row)
         patch = report.get("palettePatch")
         if (not patch or row.get("circled") or row.get("request") != part_views.feedback(report["faults"])
-                or row.get("assemblyRevision") or row.get("finishTransfer")):
+                or not _camera_request(row, report) or row.get("finishTransfer")):
             return {}
         source, used = inspection.finish_recipe(cid, row["previous"])
         if (not isinstance(patch, dict) or not patch.keys() <= used
@@ -811,7 +854,22 @@ def _module_shape_schema(active: list[str], previous: dict[str, Any], drawings=N
     return schema
 
 
-def _validate_answer(raw, state, active, previous, drawings=None, *, from_drawings=frozenset()):
+def _edited_snapshot(source, patch, solids, palette):
+    """Preserve the snapshot's construction version, frame dimensions and texture sampling."""
+    if source.get("geometrySha256"):
+        # A sealed source must replay exactly before producing a new, unsealed revision.
+        module_lods.detail_shells(source)
+    recipe = {**source, "solids": solids, "palette": palette}
+    recipe.pop("geometrySha256", None)
+    if source.get("resolutions") and patch.get("remove"):
+        removed = set(patch["remove"])
+        retained = (str(i) for i in range(len(source["solids"])) if i not in removed)
+        recipe["resolutions"] = {str(i): source["resolutions"][key] for i, key in enumerate(retained)
+                                 if key in source["resolutions"]}
+    return recipe
+
+
+def _validate_answer(raw, state, active, previous, drawings=None, *, from_drawings=frozenset(), shape_source=None):
     unknown_top = set(raw) - {"members", "patches", "palettePatch"}
     if drawings:
         unknown_top.discard("drawingPatches")
@@ -899,6 +957,11 @@ def _validate_answer(raw, state, active, previous, drawings=None, *, from_drawin
                 "constructionVersion": module_lods.CONSTRUCTION_VERSION,
                 **({"drawingSourceSha256": row["sheet"]["draftSource"]["sha256"]} if cid in from_drawings else {}),
             }
+            if shape_source is not None:
+                if (len(active) != 1 or cid not in patches or shape_source["solids"] != previous[cid]
+                        or shape_source.get("purpose") != "highpoly" or shape_source.get("size") != recipe["size"]):
+                    raise ValueError("This correction requires the original high-poly operations and dimensions.")
+                recipe = _edited_snapshot(shape_source, patches[cid], solids, effective_palette)
             if cid in finish_only_ids:
                 # Preserve the construction frame and tessellation of older
                 # masters as well. A finish key can affect rod welding.
@@ -1262,13 +1325,17 @@ def module_shape(state):
     active = [cid for cid in active if cid not in repaired]
     previous = _sources(state, active)
     supplied = _drawing_sources(state, active, previous)
-    reused = (_approved_drafts(ctx, state, supplied, newly_bound=newly_bound) if supplied
-              else _reviewed_finishes(state, active, previous))
-    if reused and not supplied:
-        ctx.log(tr("已采用逐角复核给出的材质修改，保留网格和 UV，将重新渲染复查。"))
-    if not reused and not supplied:
-        reused = _reviewed_shape(ctx, state, active, previous)
+    reused = _approved_drafts(ctx, state, supplied, newly_bound=newly_bound) if supplied else {}
+    reused.update(_reviewed_shape(ctx, state, [cid for cid in active if cid not in reused], previous))
+    snapshot_inputs = {cid: previous[cid] for cid in reused if cid in previous}
     active = [cid for cid in active if cid not in reused]
+    # A joint assignment may contain an executable edit and a separate design request.
+    # Do not expose the already settled operation arrays to the remaining conversation.
+    previous = {cid: previous[cid] for cid in active if cid in previous}
+    if active and (finishes := _reviewed_finishes(state, active, previous)):
+        ctx.log(tr("已采用逐角复核给出的材质修改，保留网格和 UV，将重新渲染复查。"))
+        reused.update(finishes)
+        active = []
     drawings = {cid: supplied[cid] for cid in active if cid in supplied}
     recipes = {}
     if active:
@@ -1311,6 +1378,17 @@ def module_shape(state):
             return ai.ask(ctx, description, validate, files=files, schema=schema, agent=True).value
 
         recipes = ctx.kept(asked, build_recipes)
+        # A joint design may have waited for a separate proposal for some time.
+        # Verify the immutable inputs again before publishing the combined result.
+        for cid in snapshot_inputs:
+            row = state["members"][cid]
+            if "assemblyPatch" in row:
+                _assembly_source(cid, row, snapshot_inputs)
+            else:
+                from . import part_views
+
+                part_views.previous_report(row)
+                inspection.read_recipe(cid, row["previous"], with_model=True)
     recipes = {**reused, **recipes}
     if supplied:
         _drawing_sources(state, list(supplied), previous)

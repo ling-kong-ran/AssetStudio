@@ -26,17 +26,19 @@ export type GameSpec = {
   platform: "pc" | "mobile";
   maxTriangles: number | null;
   lodLevels?: number[];
+  includeColliders?: boolean;
 };
 
 /** Revisions may also come from older builds or imported assets. */
 export function readGameSpec(raw: unknown): GameSpec | null {
   if (!raw || typeof raw !== "object") return null;
-  const { category, platform, maxTriangles, lodLevels } = raw as Partial<GameSpec>;
+  const { category, platform, maxTriangles, lodLevels, includeColliders } = raw as Partial<GameSpec>;
   if (!category || !budgetCategories.includes(category) || (platform !== "pc" && platform !== "mobile")
       || !Number.isInteger(maxTriangles) || !maxTriangles || maxTriangles < 1) return null;
   const validLevels = Array.isArray(lodLevels) && lodLevels[0] === 1
     && lodLevels.every(r => Number.isFinite(r) && r > 0 && r <= 1);
-  return { category, platform, maxTriangles, lodLevels: validLevels ? lodLevels : undefined };
+  return { category, platform, maxTriangles, lodLevels: validLevels ? lodLevels : undefined,
+    ...(typeof includeColliders === "boolean" ? { includeColliders } : {}) };
 }
 
 function readDocument(bytes:ArrayBuffer):Glb {

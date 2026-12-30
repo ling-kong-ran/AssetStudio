@@ -58,7 +58,8 @@ def coordinate(state, assignments):
             part = row.get("previous") or {}
             report = part.get("viewReview") or {}
             faults = report.get("faults")
-            if (row.get("start") != "mat" or row.get("finishTransfer") or not job.get("finishModelSha256")
+            if (report.get("finishScope") == "local" or row.get("start") != "mat"
+                    or row.get("finishTransfer") or not job.get("finishModelSha256")
                     or part.get("backend") != "procedural" or (part.get("checks") or {}).get("ok") is not True
                     or job["finishModelSha256"] != part.get("sha256") or not job.get("fromComparison")
                     or job["fromComparison"] != report.get("comparisonSha256") or not report.get("studio")
@@ -133,7 +134,10 @@ def _include_approved(state, built, proposed, locked):
     if not state.get("rebuild") or plan._asked_for(state):
         return {}
     previous = state.get("built") or {}
-    requested = set(state["rebuild"]) | set(state.get("workQueue") or {}) | set(built)
+    # During pipelined drawing, built includes all peers that finished in the
+    # same wave. Their approved surfaces are not requests to edit them.
+    requested = set(state["rebuild"]) | set(state.get("workQueue") or {})
+    requested.update(cid for cid, part in built.items() if part.get("sha256") != (previous.get(cid) or {}).get("sha256"))
     approved = {}
     disputed = proposed.keys() - locked.keys()
     if not disputed:
@@ -247,6 +251,45 @@ def _decide(ctx, state, built, conflicts, base, approved):
             built[cid] = {**built[cid], **draft, "attempts": built[cid]["attempts"], "renders": {}}
             ctx.log(tr("部件 {id} 仅重排 UV，将重新检查几何、材质和各个视角。", id=cid))
     return selected
+
+
+def publish(ctx, state, built, patches, assignments):
+    """A local board can fork its own finish. It cannot write to a shared slot.
+
+    Use a distinct binding even when another owner has not finished yet. Only
+    hand a verified transfer of the inspected mesh to the rebinding stage.
+    """
+    shared, bindings, local = {}, {}, {}
+    for cid, patch in patches.items():
+        row = assignments.get(cid) or {}
+        previous = row.get("previous") or {}
+        report = previous.get("viewReview") or {}
+        if report.get("finishScope") != "local" or row.get("start") != "mat" or not row.get("comparison"):
+            shared[cid] = patch
+            continue
+        report = part_views.previous_report(row)
+        if (not report.get("faults") or any(f["fix"] != "mat" for f in report["faults"])
+                or not previous.get("sha256") or built[cid].get("geometrySourceSha256") != previous["sha256"]
+                or report.get("palettePatch") != patch or set(patch).intersection(state.get("finishLocks") or {})):
+            raise part_views._missing(cid)
+        source, used = inspection.finish_recipe(cid, previous)
+        if not patch.keys() <= used or any(source["palette"][key] != state["modulePlan"]["palette"][key] for key in patch):
+            raise part_views._missing(cid)
+        fork, paint = inspection.local_finishes(state, {cid: used}, [cid], patch, independent=True)
+        if paint.keys() & local.keys():
+            raise part_views._missing(cid)
+        bindings.update(fork)
+        local.update(paint)
+    palette, changes = merge(ctx, state, built, shared) if shared else (state["modulePlan"]["palette"], {})
+    for cid in bindings:
+        # Apply the scoped transfer once to the reviewed input. Repainting
+        # the intermediate worker GLB would lose the exact geometry receipt
+        # when the material slot gets its own identifier.
+        original = assignments[cid]["previous"]
+        if (state.get("built") or {}).get(cid, {}).get("sha256") != original["sha256"]:
+            raise part_views._missing(cid)
+        built[cid] = {**original, "attempts": built[cid]["attempts"]}
+    return {**palette, **local}, {**changes, **local}, bindings
 
 
 def merge(ctx, state, built, patches):

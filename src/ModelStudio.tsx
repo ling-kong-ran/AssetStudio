@@ -1268,7 +1268,8 @@ export default function ModelStudio({
                   name: selectedAssetName.replace(/\.glb$/i, ""),
                   prompt: "", imageBase64: null,
                   platform: gameSpec.platform,
-                  budget: { category: gameSpec.category, maxTriangles, source: "user" },
+                  budget: { category: gameSpec.category, maxTriangles, source: "user",
+                    ...(gameSpec.includeColliders !== undefined ? { includeColliders: gameSpec.includeColliders } : {}) },
                   engines: targets.length ? targets : ["generic"],
                 }, t("从高模母版派生游戏资产"));
               } catch (err) {
@@ -1288,6 +1289,7 @@ export default function ModelStudio({
               switchTarget(p, gameSpec.category);
             },
             lodLevels: gameSpec.lodLevels,
+            includeColliders: gameSpec.includeColliders,
             customMaxTriangles: gameSpec.maxTriangles,
             onChangeMaxTriangles: (maxTriangles) => editSpec({ maxTriangles }),
             onEstimateBudget: showingParent ? undefined : () => void handleEstimateInspectorBudget(),

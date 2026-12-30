@@ -508,13 +508,13 @@ def test_material_only_board_proposals_are_not_an_approval_or_a_second_design_jo
             assert set(editable) == {"side"}
             assert not part_views._editable_finishes({}, draft, "user change")
             assert not part_views._editable_finishes({"finishLocks": palette}, draft, None)
-            patch = {"palettePatch": {"side": {"roughness": .63}}}
+            patch = {"palettePatch": {"side": {"roughness": .63}}, "finishScope": "shared"}
             for wrong in ({"passed": True, "faults": []}, {"faults": [{"fix": "shape"}]}):
                 with pytest.raises(ValueError):
                     part_views._finish_proposal(patch, editable, wrong, None)
             for bad in ({"spare": {"roughness": .63}}, {"side": {"roughness": .55}}):
                 with pytest.raises(ValueError):
-                    part_views._finish_proposal({"palettePatch": bad}, editable, report, None)
+                    part_views._finish_proposal({"palettePatch": bad, "finishScope": "shared"}, editable, report, None)
             part_views._finish_proposal(patch, editable, report, None)
             assert report["passed"] is False
         state = {"members": members, "design": {"palette": palette}, "drafts": {}, "round": 0}

@@ -1170,7 +1170,7 @@ test("未达标的工作流模型在主视口保留预览，刷新模型库不�
 for (const fromHistory of [false, true]) {
   test(`交付规格读取${fromHistory ? "资产历史，切换平台和对比上一版时各有各的" : "当前工作流，不取资产以前的"}`, async ({ page }) => {
     const d = new Daemon("completed", null);
-    const spec = { category: "architecture", platform: "pc", maxTriangles: 219900, lodLevels: [1, 0.5, 0.25] };
+    const spec = { category: "architecture", platform: "pc", maxTriangles: 219900, lodLevels: [1, 0.5, 0.25], includeColliders: false };
     d.run.digest = { deliverySpec: fromHistory ? undefined : spec };
     await page.setViewportSize({ width: 1760, height: 996 });
     await open(page, d, async (p) => {
@@ -1180,7 +1180,7 @@ for (const fromHistory of [false, true]) {
         { asset: "hp", id: "v1", parent: "v0", name: "model", created: 1, operation: { kind: "deliver_package",
           deliverySpec: fromHistory ? spec : { ...spec, maxTriangles: 9000 } } },
         { asset: "earlier", id: "v0", name: "earlier", created: 0, operation: { kind: "deliver_package",
-          deliverySpec: { ...spec, platform: "mobile", maxTriangles: 55000 } } },
+          deliverySpec: { ...spec, platform: "mobile", maxTriangles: 55000, includeColliders: true } } },
       ] } }));
       await p.route("**/__studio/api/assets/hp/masters", r => r.fulfill({ json: {
         available: true, engineeringBytes: 100, exchangeBytes: 100, masterId: "master",
@@ -1188,6 +1188,7 @@ for (const fromHistory of [false, true]) {
     });
     const cap = page.getByRole("spinbutton", { name: "三角面预算" });
     await expect(cap).toHaveValue("219900");
+    await expect(page.getByText("本次交付不需要碰撞体")).toBeVisible();
     await expect(page.getByRole("meter", { name: "静态三角面预算使用量" })).toHaveAttribute("aria-valuenow", "5");
     await expect(page.getByText("100 / 50 / 25%", { exact: true })).toBeVisible();
     if (!fromHistory) return; // where the budget was read is the only difference
@@ -1212,6 +1213,7 @@ for (const fromHistory of [false, true]) {
     await page.getByRole("button", { name: "对比上一版" }).click();
     await expect(cap).toBeDisabled();
     await expect(cap).toHaveValue("55000");
+    await expect(page.getByText("本次交付不需要碰撞体")).toHaveCount(0);
     await expect(platforms.getByRole("button", { name: "PC" })).toBeDisabled();
     await expect(page.getByRole("meter", { name: "静态三角面预算使用量" })).toHaveAttribute("aria-valuenow", "1");
     await page.getByRole("button", { name: "返回当前" }).click();
@@ -1221,7 +1223,7 @@ for (const fromHistory of [false, true]) {
     await page.getByRole("button", { name: "从母版生成 PC 版" }).click();
     await expect.poll(() => lastCall(d, "/runs")?.body?.input).toMatchObject({
       sourceAssetId: "hp", deriveFromMaster: true, platform: "pc",
-      budget: { category: "architecture", maxTriangles: 213712 },
+      budget: { category: "architecture", maxTriangles: 213712, includeColliders: false },
     });
   });
 }

@@ -987,6 +987,7 @@ def _highpoly_schema(
     collective: bool,
     allow_changes: bool,
     allow_palette_patch: bool,
+    editable_parts=(),
     assessed_views=(),
     compare=False,
 ) -> dict[str, Any]:
@@ -1042,6 +1043,9 @@ def _highpoly_schema(
         props["changes"] = {"type": "array", "items": {"type": "object"}}
     if allow_palette_patch:
         props["palettePatch"] = solid_surfaces.patch_schema()
+    if editable_parts:
+        props["shapePatches"] = {"type": "object", "additionalProperties": False,
+                                 "properties": {cid: {"type": "object"} for cid in editable_parts}}
     return {"type": "object", "required": required, "properties": props}
 
 
@@ -1104,6 +1108,32 @@ def _turntable(ctx, state, views):
     return result
 
 
+def _independent_reviews(ctx, state, orbit_views, judge, renewed):
+    """Two isolated judgements on the same version. Only the graph thread may ask to raise a cap."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    record = state["assembly"].get("inspection")
+    parallel = bool(record and not ctx.policy().get("spendCap") and ctx.parallel_capacity() > 1)
+
+    def stills():
+        key = f"highpoly:{gates.task_id()}"
+        if renewed:
+            checks = {cid: part["checks"] for cid, part in renewed.items()}
+            key += ":" + hashlib.sha256(json.dumps(checks, sort_keys=True).encode()).hexdigest()
+        return gates.kept_charge(ctx, key, judge)
+
+    if not parallel:
+        movie = _turntable(ctx, state, orbit_views)
+        return movie, judge() if movie["decision"] == "skipped" else stills()
+
+    # The media cache is keyed on the movie and every submitted attachment.
+    # Keep the still result too, so a failure of either branch only retries that branch.
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="assembly-orbit") as pool:
+        movie = pool.submit(procs.carried(_turntable), ctx, state, orbit_views)
+        verdict = stills()
+        return movie.result(), verdict
+
+
 def highpoly(state: dict[str, Any]) -> dict[str, Any]:
     renders = state.get("renders") or {}
     if state.get("masterOnly") and _review_inputs(state) != state["assembly"].get("reviewInputs"):
@@ -1125,11 +1155,9 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
     instruction = _instruction(parts, "compare" in renders)
     background = modelling_brief(state)
     instruction += part_views.opposite_guidance({cid: (state.get("sheets") or {}).get(cid) for cid in part_ids})
-    reviewed = _turntable(_ctx(), state, files)
-    if reviewed["decision"] == "revise":
-        instruction += ("\nSomebody who saw the model turn around says the following. It may be wrong: look for it in the parts and the "
-                        "assembled views. What you find there too is an issue of the component it belongs to. "
-                        + json.dumps(reviewed["note"], ensure_ascii=False))
+    # The movie reviewer gets the original views, never the other reviewer's
+    # marked differences, repair operations or conclusions.
+    orbit_views = dict(files)
     if block.get("verifyGeometry") and focus:
         instruction += ("\nWhether the following instances are in the right place could not be measured. Only looking at them beside the "
                         "reference tells. A part that is hidden is not missing. "
@@ -1195,6 +1223,17 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
                         + json.dumps(conflicts,ensure_ascii=False))
     correct = bool(state.get("targetLength") and state.get("inputKind") in CONCEPT_INPUTS
                    and int(state.get("reviewRound") or 0) < _max_rework())
+    sources = {}
+    if correct and collective and not state.get("finishLocks"):
+        sources = assembly_review.editable_shapes(state, files, _ctx())
+        if sources:
+            instruction += (
+                "\nFor a visible part with only shape issues, assembly_geometry.json lists its current operations "
+                "by component ID under parts. If the complete local correction is known, optional top-level "
+                "shapePatches maps the affected ID to a patch on its previous indices as described in fields. "
+                "An omitted patch leaves the repair to a separate design session. Patches are recompiled and "
+                "rechecked against the drawings and assembly. Editable IDs: " + json.dumps(list(sources))
+            )
     if correct:
         instances = _review_instances(state)
         if any("operationOriginOffsetYUp" in item for rows in instances.values() for item in rows):
@@ -1243,6 +1282,8 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
             result["palettePatch"] = assembly_review.checked_finishes(
                 raw, state["modulePlan"]["palette"], state.get("finishLocks") or {}, validate
             )
+        if "shapePatches" in raw:
+            result["shapePatches"] = assembly_review.shape_proposals(raw, result, sources)
         if correct and raw.get("changes"):
             proposed = _placement_updates(state, result, raw["changes"])
             if not collective or assembly_review.safe_moves(state, proposed):
@@ -1267,16 +1308,15 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
                     collective=collective,
                     allow_changes=correct,
                     allow_palette_patch=has_palette,
+                    editable_parts=sources,
                     assessed_views=renders,
                     compare=bool(previous),
                 )).value
 
-    # The node's own cap check covers only the first call, which can be the orbit.
-    key = f"highpoly:{gates.task_id()}" if reviewed["decision"] != "skipped" else None
-    if renewed and key is not None:
-        renewed_checks = {cid: part["checks"] for cid, part in renewed.items()}
-        key += ":" + hashlib.sha256(json.dumps(renewed_checks, sort_keys=True).encode()).hexdigest()
-    verdict = judge() if key is None else gates.kept_charge(ctx, key, judge)
+    reviewed, verdict = _independent_reviews(ctx, state, orbit_views, judge, renewed)
+    ctx.check_cancelled()
+    if reviewed.get("modelSha256") and file_digest(Path(state["assembly"]["glbPath"])) != reviewed["modelSha256"]:
+        raise _review_changed()
     verdict = _checked_verdict(state, verdict)
     if verdict.get("assessment"):
         photographs = {name: Path(path) for name, path in renders.items()}
@@ -1295,7 +1335,8 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
             raise _review_changed()
         verdict["reviewInputs"] = bound
     verdict["mediaReview"] = reviewed
-    if reviewed["decision"] in ("revise", "unavailable"):
+    if reviewed["decision"] in ("revise", "unavailable") or (
+            reviewed["decision"] == "skipped" and state["assembly"].get("inspection") and not state.get("masterOnly")):
         verdict["accept"] = False
     round_no = int(state.get("reviewRound") or 0)
     result: dict[str, Any] = {"verdict": verdict}
@@ -1367,10 +1408,20 @@ def review_highpoly(state: dict[str, Any]) -> InterruptRequest:
         notes.append(str(exc))
         finishes = []
     items = [{"id": name, "label": name, "imagePath": path, "status": "pending"} for name, path in renders.items()]
+    blocked = (not _checked_verdict(state, verdict)["accept"] and not state.get("masterOnly")
+               or media_review.decision(verdict) in ("revise", "unavailable"))
+    # Rendering the review panel outside a live run has no automatic rework policy.
+    automatic = judge_highpoly(state) if blocked and gates.current() is not None else {}
+    needs_decision = blocked and automatic.get("action") != "revise"
+    if (blocked and not needs_decision and not automatic.get("selectedParts") and state.get("built")
+            and (automatic.get("formValues") or {}).get("applyPlacements") and not verdict.get("palettePatch")):
+        checked = dry_run_rework(state, candidate_components=verdict["placementUpdates"])
+        if not checked["ok"]:
+            needs_decision = True
+            notes.append(tr("局部摆放校验失败，保留原位置。{why}", why=" / ".join(checked["summary"])))
     return {
         "kind": "viewport_review", "title": tr("整机高模定版"),
-        "personOnly": finish_review or (media_review.decision(verdict) in ("revise", "unavailable")
-                                       and judge_highpoly(state)["action"] != "revise"),
+        "personOnly": finish_review or needs_decision,
         "summary": tr("整机复核") + " " + (str(verdict["score"]) + "/10" if verdict.get("score") is not None else tr("未评分")),
         "items": items, "assetId": (state.get("assembly") or {}).get("assetId"),
         "options": [{"action": "approve", "label": tr("定版"), "style": "primary"},
@@ -1541,20 +1592,8 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
         if raw_patch is None and decision.get("sourceChannel") == "autopilot":
             raw_patch = verdict.get("palettePatch")
         if had_moves and not moves and not decision.get("selectedParts") and not rows and not raw_patch:
-            return {
-                "rebuild": [],
-                "buildFeedback": {},
-                "buildFromByPart": {},
-                "reviewRound": int(state.get("reviewRound") or 0) + 1,
-                "history": [{
-                    "node": "highpoly",
-                    "decision": "approve",
-                    "rebuild": [],
-                    "moved": [],
-                    "reworkPrecheck": precheck,
-                    "reworkBlocked": True,
-                }],
-            }
+            raise Problem(422, tr("局部摆放校验失败，保留原位置。{why}", why=" / ".join(precheck["summary"])),
+                          code="WORKFLOW_BAD_SELECTION")
         exact_palette = "palettePatch" in form and not (gates.in_words(decision) or decision.get("viewportSnips") or moves)
         if exact_palette:
             # The material panel sends component IDs, distinct from viewport placements.
@@ -1627,6 +1666,13 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
         starts = {c: "mat" if (repaint or (rows.get(c) and all(i["from"] == "mat" for i in rows[c])) or (not rows.get(c) and patched_keys))
                   and c not in (verdict.get("missing") or []) and c not in orbit.get("pictures", {}) else "shape" for c in chosen}
         starts.update(dict.fromkeys(transfers, "mat"))
+        patches = {}
+        if (decision.get("sourceChannel") == "autopilot" and not notes and not decision.get("viewportSnips")
+                and not gates.in_words(decision) and not state.get("finishLocks")):
+            for cid, proposal in (verdict.get("shapePatches") or {}).items():
+                if (starts.get(cid) == "shape" and cid in feedback and cid not in verdict.get("missing", [])
+                        and rows.get(cid) and all(i["from"] == "shape" and not i.get("source") for i in rows[cid])):
+                    patches[cid] = {**proposal, "request": feedback[cid]}
         if (not form and not gates.in_words(decision) and not decision.get("viewportSnips")
                 and not patched_keys and not notes and not had_moves):
             from . import seam_repair
@@ -1634,6 +1680,7 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
             for cid in chosen:
                 if seam_repair.requested(state, verdict, cid):
                     starts[cid] = "uv"
+                    patches.pop(cid, None)
         round_no = int(state.get("reviewRound") or 0) + 1
         from . import view_placement
 
@@ -1650,6 +1697,7 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
                 "reviewRound": round_no,
                 "history": [{"node": "highpoly", "decision": "revise" if chosen else ("reposition" if moves else "approve"),
                              "rebuild": chosen, "moved": sorted(moves or {}),
+                             **({"shapePatches": patches} if patches else {}),
                              **view_placement.record(state, moves),
                              **({"palettePatched": patched_keys} if patched_keys else {}),
                              **({"finishOnly": chosen} if repaint else {}),

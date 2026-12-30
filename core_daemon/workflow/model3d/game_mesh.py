@@ -5,10 +5,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ... import component_assembly, texture_plan
-from ...solid_surfaces import export_glb
+from ... import texture_plan
 from ...store import file_digest
-from . import assemble, master_source, module_lods, plan
+from . import master_source, module_lods, plan
 
 
 def _recipe_limit(state, source, maximum):
@@ -68,46 +67,14 @@ def _write_low(state, bundle, out, targets, density, check):
     return recipes, meshes
 
 
-def export_parts(bundle, meshes, out, destination, check, *, phase="shape", extras=None, volume_pages=None):
-    out.mkdir(parents=True, exist_ok=True)
-    built = {}
-    for i, cid in enumerate(bundle["order"]):
-        check()
-        recipe = bundle["recipes"][cid]
-        path = out / f"prototype_{i}.glb"
-        ext = extras(cid, meshes[cid]) if extras else {}
-        path.write_bytes(
-            export_glb(
-                meshes[cid],
-                recipe["palette"],
-                stage=phase,
-                texels_per_metre=recipe["density"],
-                tile_size=recipe.get("tileSize", 256),
-                **ext,
-            )
-        )
-        built[cid] = {"glbPath": str(path)}
-    items, owners, missing = assemble.assembly_items({**bundle, "built": built})
-    if missing:
-        raise ValueError("missing prototypes: " + str(missing))
-    if all(r.get("constructionVersion", 1) >= 2 for r in bundle["recipes"].values()):
-        module_lods.retain_frame(items, owners, bundle["recipes"], meshes)
-    component_assembly.assemble_components(
-        items, destination, joint_specs=bundle.get("joints")
-    )
-    if phase == "maps" and bundle.get("surfaceProfile"):
-        from ... import finish_layers
+def export_parts(bundle, meshes, out, destination, check, *, phase="shape", extras=None, volume_pages=None, reused=None):
+    """Use the same prototype splice as downstream UV, bake and paint."""
+    from .game_surface import _export_selective_parts
 
-        if bundle["surfaceProfile"] not in finish_layers.SUPPORTED:
-            raise ValueError("unknown surface layer version")
-        finish_layers.write(
-            destination,
-            destination,
-            check,
-            joints=bundle.get("joints"),
-            profile=bundle["surfaceProfile"],
-            volume_pages=volume_pages,
-        )
+    return _export_selective_parts(
+        bundle, meshes, out, destination, check,
+        phase=phase, extras=extras, volume_pages=volume_pages, reused_glbs=reused,
+    )
 
 
 def retopologize(state, source, stats, budget, ctx):
@@ -115,7 +82,7 @@ def retopologize(state, source, stats, budget, ctx):
     import numpy as np
 
     from . import deliver_steps as ds
-    from . import sample_repair
+    from . import game_outline, sample_repair
 
     bundle = master_source.load_recipe(state.get("master"), source)
     if not bundle:
@@ -128,23 +95,46 @@ def retopologize(state, source, stats, budget, ctx):
     sampling = sample_repair.refine(recipes, meshes, copies, limit, ctx.check_cancelled)
     if sampling:
         ctx.log(f"retopo: prototype sampling checks {sampling}")
-    game = {**bundle, "recipes": recipes}
-    path = folder / "game.glb"
-    export_parts(game, meshes, folder / "geometry", path, ctx.check_cancelled)
-    ds._verify_mesh_pair(ds._mesh_pivots(source), path)
-    actual = ds._measure_glb_mesh_stats(path)
-    if actual["quadRatio"] < budget["quadRatioMin"] or actual["triangles"] > limit:
-        ctx.log(f"retopo: analytic candidate needs {actual['triangles']} triangles, testing general solver")
-        return None
     masks, anchors = ds._silhouettes(source)
-    low, _ = ds._silhouettes(path, anchors)
-    iou = {
-        k: round(float(100 * np.count_nonzero(m & low[k]) / max(1, np.count_nonzero(m | low[k]))), 2)
-        for k, m in masks.items()
-    }
-    if min(iou.values()) < ds.stage_quality.load_stage_thresholds("lod")["minSilhouetteIoUPct"]:
+    minimum = ds.stage_quality.load_stage_thresholds("lod")["minSilhouetteIoUPct"]
+    pivots = ds._mesh_pivots(source)
+    changes = {}
+    reused = {}
+    path = folder / "game.glb"
+    while True:
+        game = {**bundle, "recipes": recipes}
+        prototypes = export_parts(game, meshes, folder / "geometry", path, ctx.check_cancelled, reused=reused)
+        ds._verify_mesh_pair(pivots, path)
+        actual = ds._measure_glb_mesh_stats(path)
+        if actual["quadRatio"] < budget["quadRatioMin"] or actual["triangles"] > limit:
+            ctx.log(f"retopo: candidate {actual['triangles']} triangles, "
+                    f"quad ratio {actual['quadRatio']}, testing general solver")
+            return None
+        low, _ = ds._silhouettes(path, anchors)
+        scores = {
+            k: float(100 * np.count_nonzero(m & low[k]) / max(1, np.count_nonzero(m | low[k])))
+            for k, m in masks.items()
+        }
+        iou = {k: round(v, 2) for k, v in scores.items()}
+        if min(scores.values()) >= minimum:
+            break
         ctx.log(f"retopo: discarded a silhouette change {iou}")
-        return None
+        if changes:
+            return None  # The reallocated derivative also failed its real GLB check.
+        repair = game_outline.repair(
+            recipes, meshes, bundle["components"], limit, masks, low, anchors, minimum, ctx.check_cancelled
+        )
+        if not repair:
+            return None
+        recipes, meshes, changes = repair
+        ctx.log(f"retopo: recovering projected detail {changes}")
+        reused = {cid: Path(row["glbPath"]) for cid, row in prototypes.items() if cid not in changes}
+        changed_recipes = {cid: recipes[cid] for cid in changes}
+        changed_meshes = {cid: meshes[cid] for cid in changes}
+        available = limit - sum(module_lods._count(meshes[cid]) * copies[cid] for cid in reused)
+        sampling.update(sample_repair.refine(changed_recipes, changed_meshes, copies, available, ctx.check_cancelled))
+        recipes.update(changed_recipes)
+        meshes.update(changed_meshes)
     game_path = folder / "game.json"
     game_path.write_text(
         json.dumps(game, ensure_ascii=False, separators=(",", ":"), allow_nan=False), encoding="utf-8"
@@ -160,6 +150,7 @@ def retopologize(state, source, stats, budget, ctx):
         "retopo": True,
         "method": "analytic",
         "sampleRepairs": sampling,
+        **({"outlineRepairs": changes} if changes else {}),
         "silhouetteIoUPct": iou,
         "recipePath": str(game_path),
         "recipeSha256": file_digest(game_path),

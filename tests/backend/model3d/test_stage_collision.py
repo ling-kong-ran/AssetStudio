@@ -18,6 +18,19 @@ POST = ((0.16, 1.0, 0.3), (-0.42, 0.5, 0.0))
 FOOT = ((0.84, 0.16, 0.3), (0.08, 0.08, 0.0))
 
 
+def test_clipping_handles_mixed_triangle_orientations_and_preserves_area():
+    def area(points, triangles):
+        a, b, c = points[triangles].transpose(1, 0, 2)
+        return np.linalg.norm(np.cross(b - a, c - a), axis=1).sum() / 2
+
+    points, triangles = make_box_mesh((1.0, 1.5, 0.5), (0.0, 0.0, 0.0))[:2]
+    normal = np.array([1.0, -1.0, 1.0])
+    left, right = collider_decomp._clip_triangles_by_plane(points, triangles, normal, 0.)
+    assert left is not None and right is not None
+    assert max(left[0] @ normal) <= 1e-7 and min(right[0] @ normal) >= -1e-7
+    assert area(*left) + area(*right) == pytest.approx(area(points, triangles))
+
+
 def _corners(box: tuple, scale: float = 1.0) -> np.ndarray:
     points = np.unique(make_box_mesh(*box)[0].astype(np.float64), axis=0)
     centre = points.mean(axis=0)

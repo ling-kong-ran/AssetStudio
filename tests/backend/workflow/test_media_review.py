@@ -233,12 +233,18 @@ def test_model_review_includes_the_orbit_and_static_views_and_passes_feedback(ct
     state.update(assemble.render(state))
     assemble.highpoly(state)  # Re-enter the same task after receiving the two answers.
     state.update(assemble.highpoly(state))
-    (scope, movie), (instruction, stills) = reviewer.requests
+    assert len(reviewer.requests) == 2
+    (scope, movie), = (request for request in reviewer.requests if request[1].get("media"))
+    (instruction, stills), = (request for request in reviewer.requests if not request[1].get("media"))
     assert "model viewer's materials and studio lighting" in scope and "six fixed diffuse views" in scope
     assert movie["review"] and movie["program_only"]
     assert set(movie["files"]) == {"preview.mp4", *(f"{name}.png" for name in assemble.ANGLES)}
     check_movie(state["verdict"]["mediaReview"], movie)
-    assert "smooth it" in instruction and "preview.mp4" not in stills["files"]
+    # Neither independent reviewer is primed with the other's findings. The
+    # movie feedback must reach the actual approval gate and block approval.
+    assert "smooth it" not in instruction and "preview.mp4" not in stills["files"]
+    assert not state["verdict"]["accept"]
+    assert "smooth it" in str(assemble.review_highpoly(state)["data"]["notes"])
     assert assemble.judge_highpoly(state)["selectedParts"] == ["wall"]
 
 

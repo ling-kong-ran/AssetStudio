@@ -123,6 +123,17 @@ def detail_shells(recipe):
 
         if geometry_cache.mesh_digest(shells) != recipe["geometrySha256"]:
             raise master_source._failure()
+    if "pairedCuts" in recipe:
+        if recipe["pairedCuts"] is not True or recipe.get("purpose") != "game":
+            raise ValueError("paired cuts require a game mesh")
+        from .game_outline import pair_cuts
+
+        # A restored operation can precede another operation in the list.
+        # Keep the material phase from the full source, before any omissions.
+        return [
+            pair_cuts(s if s.tile_index >= 0 else replace(s, tile_index=i))
+            for i, s in enumerate(shells) if s.source not in skipped
+        ]
     return [s for s in shells if s.source not in skipped]
 
 
@@ -255,7 +266,7 @@ def _variants(recipe, levels=None, *, distant=False, protected=(), check=lambda:
     if distant:
         originals = defaultdict(list)
         for idx, s in enumerate(detail_shells(recipe)):
-            originals[s.source].append(replace(s, tile_index=idx))
+            originals[s.source].append(s if s.tile_index >= 0 else replace(s, tile_index=idx))
         for key, group in originals.items():
             groups[key].append(group)
             compact = [_compact(s) for s in group]

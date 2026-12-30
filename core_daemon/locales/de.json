@@ -1,4 +1,6 @@
 {
+  "本次交付不需要碰撞体": "Für diese Auslieferung sind keine Kollisionskörper erforderlich",
+  "已采用整机复核提出的局部造型修改，将重新渲染复查。": "Die bei der Baugruppenprüfung vorgeschlagene lokale Formänderung wurde übernommen. Das Teil wird erneut gerendert und geprüft.",
   "安装约束已锁定全部位置，程序校准后仍未通过。请检查前景蒙版或修改装配约束。{issue}": "Alle Positionen sind gebunden. Die Kalibrierung reicht nicht aus. Vordergrundmaske oder Montagebedingungen prüfen. {issue}",
   "此 CLI 不支持节点模型参数": "Diese CLI unterstützt keine Modellauswahl pro Knoten",
   "节点模型参数无效": "Ungültige Modelloptionen für den Knoten",

@@ -45,27 +45,35 @@ def once(job):
 
 
 @contextmanager
-def inspection_jobs(ctx, model, *, analytic):
+def inspection_jobs(ctx, model, *, analytic, physics=False):
     """Overlap CPU checks, export round trips and lighting when resources permit."""
     from ..runtime import available_memory_gb
 
-    headroom = (available_memory_gb() or 0.0) if analytic else 0.0
+    headroom = (available_memory_gb() or 0.0) if analytic or physics else 0.0
     # Leave room for decoded images, the CPU geometry checks and the UI.
     size = model.stat().st_size / 1024**3
-    parallel = headroom >= 2.4 + 10 * size
+    parallel = analytic and headroom >= 2.4 + 10 * size
     cores = getattr(os, "process_cpu_count", os.cpu_count)() or 2
     # FBX expands packed textures into floats during export and a second
     # Cycles scene has independent decoded images and acceleration data.
     workers = 2 if cores >= 8 and headroom >= 6.5 + 42 * size else 1
+    # The physics worker holds CPU geometry, not another Blender scene. Keep
+    # the existing memory checks on export/lighting and leave a slot for the
+    # invoking thread. A resumed run can have a smaller resource allowance.
+    if physics:
+        slots = ctx.parallel_capacity() - 1
+        physics = slots > 0 and headroom >= 2.4 + 10 * size
+        workers = max(1, min(slots, workers + int(physics)))
+        parallel = parallel and slots > 0
     digest = file_digest(model)
     pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="asset-qa")
 
-    def submit(job):
+    def submit(job, *, geometry=False):
         def run():
             ctx.check_cancelled()
             return job()
 
-        if not parallel:
+        if not (physics if geometry else parallel):
             return run
         # The run's locale and process tracking bindings use ContextVars.
         return pool.submit(copy_context().run, run).result

@@ -1146,6 +1146,7 @@ def check_uvs(
         uniq_sets = [int(s) for s in np.unique(set_all)]
         cov_px = acc_px = shr_px = 0
         pack_effs: list[float] = []
+        tile_coverage: list[float] = []
         min_pad_seen = float("inf")
         worst_close_pct = 0.0
         req_pad_seen = min_pad_1024
@@ -1156,9 +1157,6 @@ def check_uvs(
             uv_s = uv_tris_all[sm]
             grp_s = grp_all[sm]
             map_sz = int(set_sizes.get(sid, 1024))
-            req_pad = max(2.0, min_pad_1024 * (map_sz / 1024.0))
-            req_pad_seen = max(req_pad_seen, req_pad)
-
             if sid in tile_sets:
                 r_s = raster_tile(uv_s, raster_sz)
             else:
@@ -1167,10 +1165,14 @@ def check_uvs(
             cov_px += cov_s
             acc_px += int(r_s["overlap_accidental"].sum())
             shr_px += int(r_s["overlap_shared"].sum())
-            # Only measure packing efficiency on real baked atlas sets (>= 1024px) or when it's the only set
+            # The verified binding determines whether a texture repeats.
+            # Small atlases have real islands too. Never average the area of
+            # a periodic sample into the packing of dedicated UV sheets.
             if sid in tile_sets:
-                pack_effs.append(cov_s / float(raster_sz * raster_sz))
-            elif map_sz >= 1024 or len(uniq_sets) == 1:
+                tile_coverage.append(cov_s / float(raster_sz * raster_sz))
+            else:
+                req_pad = max(2.0, min_pad_1024 * (map_sz / 1024.0))
+                req_pad_seen = max(req_pad_seen, req_pad)
                 pack_effs.append(cov_s / float(raster_sz * raster_sz))
                 isl_ids = _uv_island_ids(uv_s)
                 mp_px, cb_pct = _measure_island_padding(uv_s, isl_ids, grp_s, map_sz, req_pad, grid_size=512)
@@ -1253,6 +1255,8 @@ def check_uvs(
                   "verified repeating maps; the UV0 tile is shared and has no dedicated atlas area")
         checks[-1]["applicable"] = False
         min_pad_px = None
+        # Preserve the observed periodic coverage for the all-tiled report.
+        packing_eff = round(float(np.mean(tile_coverage)), 4)
     else:
         add_check(
             "island_padding",

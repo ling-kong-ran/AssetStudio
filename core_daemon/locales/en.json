@@ -1,4 +1,6 @@
 {
+  "本次交付不需要碰撞体": "This delivery does not require colliders",
+  "已采用整机复核提出的局部造型修改，将重新渲染复查。": "Applied the local shape edit proposed by the assembly review. The part will be rendered and checked again.",
   "安装约束已锁定全部位置，程序校准后仍未通过。请检查前景蒙版或修改装配约束。{issue}": "All positions are constrained. Calibration still failed. Check the foreground mask or edit the assembly constraints. {issue}",
   "此 CLI 不支持节点模型参数": "This CLI cannot set models per node",
   "节点模型参数无效": "Invalid node model options",

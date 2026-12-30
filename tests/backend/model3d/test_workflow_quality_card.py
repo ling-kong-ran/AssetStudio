@@ -145,6 +145,16 @@ def _state(tmp_path):
     }
 
 
+def test_optional_physics_needs_both_a_decision_and_a_receipt(tmp_path):
+    state = _state(tmp_path)
+    state["qa"]["checks"]["collision"] = {"status": "not_requested"}
+    assert not quality_target(state)["qualityMet"]
+    state["budget"] = {"includeColliders": False}
+    assert quality_target(state)["qualityMet"]
+    state["qa"]["checks"].pop("collision")
+    assert not quality_target(state)["qualityMet"]
+
+
 def test_complete_score_and_hard_gates(tmp_path):
     state = _state(tmp_path)
     card = quality_target(state)["card"]

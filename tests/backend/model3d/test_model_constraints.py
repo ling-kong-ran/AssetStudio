@@ -173,8 +173,8 @@ def test_only_a_verified_single_mount_can_close_a_long_gap_along_the_measured_vi
     def measure(a, b, shift):
         return abs(.4 + shift[1]), np.array([[0., .9, 0.], [0., .5, 0.]])
 
-    def run():
-        return mount_fit.propose(state, report, bodies, {}, float("inf"), lambda: None)
+    def run(registration=None):
+        return mount_fit.propose(state, report, bodies, {}, float("inf"), lambda: None, registration=registration)
 
     monkeypatch.setattr(placement_fit, "_distance", measure)
     move = run()["trim"]
@@ -185,16 +185,26 @@ def test_only_a_verified_single_mount_can_close_a_long_gap_along_the_measured_vi
         assert not run()
     with monkeypatch.context() as change:
         change.setitem(camera, "ambiguous", True)
-        assert not run()
+        candidates = {}
+        assert not run(candidates) and not candidates
     with monkeypatch.context() as change:
         change.setitem(camera, "elevationDeg", 10.)
         assert not run()
+        # The ordinary independent action stays unavailable. Only the
+        # constrained contour solver can try this larger non-depth move.
+        candidates = {}
+        assert not run(candidates)
+        np.testing.assert_allclose(candidates["trim"], [0., -.4, 0.])
+        change.setitem(row, "contactRequired", False)
+        candidates = {}
+        assert not run(candidates) and not candidates
     with monkeypatch.context() as change:
         change.setitem(report, "clearanceStatus", "unavailable")
         assert not run()
     with monkeypatch.context() as change:
         change.setitem(parts["base"], "placements", [*parts["base"]["placements"], _place("other", [0, 0, 0], [1] * 3)])
-        assert not run()
+        candidates = {}
+        assert not run(candidates) and not candidates
     with monkeypatch.context() as change:
         change.setattr(placement_fit, "_distance", lambda *args: measure(None, None, np.zeros(3)))
         assert not run()

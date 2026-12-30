@@ -20581,6 +20581,12 @@
       "src/commandBus.ts"
     ]
   },
+  "本次交付不需要碰撞体": {
+    "text": "本次交付不需要碰撞体",
+    "files": [
+      "src/model/ModelInspector.tsx"
+    ]
+  },
   "本次会话 {n} 次调用": {
     "text": "本次会话 {n} 次调用",
     "params": [

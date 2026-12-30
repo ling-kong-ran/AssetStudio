@@ -765,8 +765,12 @@ class Run:
         if self.row()["status"] in ENDED:
             return self.idle()
         for asked in self.runtime.records.pending_interrupts(self.id):
+            response = self.flow.decide(asked["payload"])
+            choices = asked["payload"].get("options")
+            if choices:
+                assert response["action"] in {c["action"] for c in choices}, (self.flow.name, asked["payload"]["title"], response)
             with contextlib.suppress(Problem):  # just stopped or answered
-                self.runtime.resume(asked["run_id"], {"interruptId": asked["interrupt_id"], **self.flow.decide(asked["payload"])}, "app")
+                self.runtime.resume(asked["run_id"], {"interruptId": asked["interrupt_id"], **response}, "app")
         return False
 
     def steps(self) -> dict[tuple[str, str, str], Any]:

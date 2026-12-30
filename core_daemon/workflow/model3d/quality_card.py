@@ -137,8 +137,12 @@ def assess(state):
         for c in (state.get("components") or {}).values()
         if c
     )
+    # Only an explicit budget decision and its matching QA receipt waive the physics check.
+    unrequested = ((state.get("budget") or {}).get("includeColliders") is False
+                   and (checks.get("collision") or {}).get("status") == "not_requested")
     applies = [
-        k for k in GAME if k != "joints" or moving or (checks.get(k) or {}).get("status") != "not_applicable"
+        k for k in GAME if (k != "joints" or moving or (checks.get(k) or {}).get("status") != "not_applicable")
+        and (k != "collision" or not unrequested)
     ]
     game = None
     if all(_observed(checks, k) for k in applies):

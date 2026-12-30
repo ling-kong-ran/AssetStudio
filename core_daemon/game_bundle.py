@@ -160,7 +160,7 @@ def _safe_material_mapping(glb_path: Path) -> dict[str, list[dict]]:
     return engine_material_mapping(glb_path)
 
 
-def bind_render_nodes(paths, document):
+def bind_render_nodes(paths, document, *, omitted_at_distance=()):
     """Record all visible geometry, independently of the physics piece budget."""
     import numpy as np
 
@@ -170,7 +170,8 @@ def bind_render_nodes(paths, document):
     if len(paths) != 3:
         raise ValueError("A render manifest requires all three levels")
     levels = []
-    for path in paths:
+    omitted = set(omitted_at_distance)
+    for level, path in enumerate(paths):
         gltf = inspect_glb_document(path)
         nodes = gltf["nodes"]
         rows = {}
@@ -182,16 +183,22 @@ def bind_render_nodes(paths, document):
                 "nodeIndex": index, "name": name, "matrix": world.T.flatten().tolist(),
                 "parent": nodes[parent].get("name") if parent is not None else None,
             }
-        if not rows or (levels and rows.keys() != levels[0].keys()):
+        absent = omitted if level == 2 else set()
+        if not rows or (levels and (not absent <= levels[0].keys() or rows.keys() != levels[0].keys() - absent)):
             raise ValueError("Render node inventory changes across levels")
         levels.append(rows)
     out = []
     for name, base in levels[0].items():
-        for peers in levels[1:]:
+        indices = [base["nodeIndex"]]
+        for level, peers in enumerate(levels[1:], 1):
+            if level == 2 and name in omitted:
+                indices.append(None)
+                continue
             if (peers[name]["parent"] != base["parent"]
                     or not np.allclose(base["matrix"], peers[name]["matrix"], atol=1e-5, rtol=0)):
                 raise ValueError(f"Render node hierarchy or pivot changed for {name}")
-        out.append({**base, "lodNodes": [peers[name]["nodeIndex"] for peers in levels]})
+            indices.append(peers[name]["nodeIndex"])
+        out.append({**base, "lodNodes": indices})
     for hull in document["colliders"]:
         name = hull.get("part") or hull["name"]
         row = levels[0].get(name)
@@ -415,6 +422,10 @@ func _ready():
         var materials := {}
         var seen_nodes := {}
         for item in visual_nodes:
+            # A deliberate distant omission still occupies its slot in parts.
+            if i == 2 and item.has("lodNodes") and item.lodNodes[i] == null:
+                meshes.append(null)
+                continue
             # Resolve the static scene by node index, including non-mesh parents.
             var index := int(item.lodNodes[i] if item.has("lodNodes") else item.nodeIndex)
             if seen_nodes.has(index):

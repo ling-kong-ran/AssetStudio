@@ -30,18 +30,41 @@ LAYER_FORMAT = (
     "normal. Shorter periods can increase that tilt at the same relief. warp is displacement in cycles, zero or greater."
 )
 ANY = 1.0e6  # for strengths without an end of their own: finite, and nothing overflows
-
-
-def _number(value, lo, hi, key):
-    if type(value) not in (int, float) or not lo <= value <= hi:
-        raise ValueError(f"{key} must be a finite number between {lo} and {hi}")
+VECTOR_LIMITS = {
+    "edge": ((0, 1), (-1, 1), (-1, 1)),
+    "contact": ((0, 1), (-1, 1), (-1, 1)),
+    "micro": ((0, ANY),) * 3,
+    "clearcoat": ((0, 1), (0, 1)),
+    "transmission": ((0, 1), (1, 4)),
+}
+VECTOR_FORMAT = (
+    "edge and contact are separate arrays, each exactly [strength,roughDelta,metalDelta]. "
+    "Strength is in [0,1]. Only the two deltas are signed, each in [-1,1]. "
+    "edge uses exposed convex edges and contact uses surface occlusion. "
+    "micro is [tone,roughnessVariation,relief], all nonnegative. "
+    "clearcoat is [amount,roughness] in [0,1]. transmission is [amount in 0..1,ior in 1..4]."
+)
 
 
 def _vector(raw, limits, key):
-    if not isinstance(raw, list) or len(raw) != len(limits):
-        raise ValueError(f"{key} must contain {len(limits)} numbers")
-    for value, (lo, hi) in zip(raw, limits, strict=True):
-        _number(value, lo, hi, key)
+    if not isinstance(raw, list) or len(raw) != len(limits) or any(
+        type(v) not in (int, float) or not lo <= v <= hi
+        for v, (lo, hi) in zip(raw, limits, strict=True)
+    ):
+        ranges = ", ".join(f"{lo}..{hi}" for lo, hi in limits)
+        raise ValueError(f"{key} must contain {len(limits)} numbers in order [{ranges}]")
+
+
+def vector_errors(data):
+    """Return each invalid independent array with its exact ordering and bounds."""
+    errors = {}
+    for name, limits in VECTOR_LIMITS.items():
+        if name in data:
+            try:
+                _vector(data[name], limits, name)
+            except ValueError as exc:
+                errors[name] = str(exc)
+    return errors
 
 
 def validate(data):
@@ -52,15 +75,8 @@ def validate(data):
     if "seed" in data:
         if type(data["seed"]) is not int or not 0 <= data["seed"] < 2**32:
             raise ValueError("seed must be an unsigned 32-bit integer")
-    for name in ("edge", "contact"):
-        if name in data:
-            _vector(data[name], [(0, 1), (-1, 1), (-1, 1)], name)
-    if "micro" in data:
-        _vector(data["micro"], [(0, ANY)] * 3, "micro")
-    if "clearcoat" in data:
-        _vector(data["clearcoat"], [(0, 1), (0, 1)], "clearcoat")
-    if "transmission" in data:
-        _vector(data["transmission"], [(0, 1), (1, 4)], "transmission")
+    if errors := vector_errors(data):
+        raise ValueError(" / ".join(errors.values()))
     if "volume" in data:
         v = data["volume"]
         if not isinstance(v, list) or len(v) != 3 or not isinstance(v[0], str) or not re.fullmatch(

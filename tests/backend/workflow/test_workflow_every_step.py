@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from core_daemon.workflow import registry
+from core_daemon.workflow.runtime import RunCtx
 from every_step import BEGIN, Place, Reference, Run, Walk, World, differences, killed_everywhere
 from every_step_flows import FLOWS
 
@@ -132,6 +133,14 @@ def test_a_step_that_is_stopped_breaks_or_is_done_again_goes_on_from_there(name,
     known = {row[2:]: why for row, why in {**NOT_YET, **ON_PURPOSE}.items() if row[:2] == (flow.workflow, flow.kind)}
     expected = {step: why for step, why in known.items() if step[:3] in asks}  # the others have to show in the way that gets there first
     with pytest.MonkeyPatch.context() as patch:
+        # Inject one failure at a time into the two independent high-poly
+        # reviews. Otherwise a sibling can finish and cache its answer while
+        # the first is held, leaving no call on which to inject its own failure.
+        # The reference, kill/restart and parallel replay tests run both at once.
+        # Keep the real resource budget for all other steps, including physics.
+        capacity = RunCtx.parallel_capacity
+        patch.setattr(RunCtx, "parallel_capacity",
+                      lambda ctx: 1 if ctx.node_id == "highpoly" else capacity(ctx))
         world = World(tmp_path / "library", patch, shared / "blender")
         flow.answers(world)
         run = Run.start(world, flow)

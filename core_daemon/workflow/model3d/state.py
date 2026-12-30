@@ -224,7 +224,7 @@ class Model3DState(TypedDict, total=False):
     projectPath: str | None
 
     # planning
-    budget: dict[str, Any]           # {"maxTriangles", "category", "platform", "reason"}
+    budget: dict[str, Any]           # {"maxTriangles", "category", "platform", "reason", "includeColliders"}
     targetLength: float              # metres, longest side of the whole model
     camera: dict[str, Any]           # estimated camera of the concept image
     measurement: dict[str, Any] | None  # explicit foreground window on the original camera frame

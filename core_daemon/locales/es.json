@@ -1,4 +1,6 @@
 {
+  "本次交付不需要碰撞体": "Esta entrega no requiere volúmenes de colisión",
+  "已采用整机复核提出的局部造型修改，将重新渲染复查。": "Se aplicó el cambio de forma local propuesto al revisar el conjunto. La pieza se volverá a renderizar y revisar.",
   "安装约束已锁定全部位置，程序校准后仍未通过。请检查前景蒙版或修改装配约束。{issue}": "Todas las posiciones están bloqueadas. La calibración no resolvió el problema. Revisa la máscara de primer plano o las restricciones de montaje. {issue}",
   "此 CLI 不支持节点模型参数": "Esta CLI no admite modelos por nodo",
   "节点模型参数无效": "Opciones de modelo no válidas para el nodo",

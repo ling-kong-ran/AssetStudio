@@ -540,10 +540,25 @@ def _clean_budget(raw: dict[str, Any], platform: str) -> dict[str, Any]:
         "maxTriangles": int(raw["maxTriangles"]), "category": str(raw.get("category") or ""), "platform": platform,
         "lodLevels": list(raw.get("lodLevels") or [1.0, 0.5, 0.25, 0.1]), "reason": str(raw.get("reason") or ""),
         "source": str(raw.get("source") or "agent"), **({"parts": raw["parts"]} if raw.get("parts") else {}),
+        **({"includeColliders": _collision_decision(raw)} if "includeColliders" in raw else {}),
     }
 
 
 CATEGORIES = ("small_prop", "medium_prop", "large_prop", "character", "vehicle", "architecture")
+COLLISION_DECISION = (
+    'Set the top-level boolean "includeColliders" according to the requested use of this model. '
+    'True generates and checks convex physics shapes for collision queries and simulation. '
+    'False delivers the render meshes without physics shapes. This choice does not affect appearance, '
+    'joint declarations or the checks for unintended mesh intersections.'
+)
+
+
+def _collision_decision(raw):
+    if type(raw.get("includeColliders")) is not bool:
+        raise ValueError('"includeColliders" must be true or false.')
+    return raw["includeColliders"]
+
+
 BUDGET_PROMPT = """Decide how many triangles each part of a {platform} game model may use. This is the final low-poly mesh, derived \
 from a high-poly one: the relief that it does not have itself is baked into its normal map, and its outline is only what \
 its own triangles give. concept.png shows the model.
@@ -553,7 +568,8 @@ Part types, with the number of copies and the size of one copy in metres:
 For every id give the triangles of ONE copy, a whole number above 0. The total is the sum over all copies: the graphics card \
 draws every one of them in every frame the model is seen, and the game mesh is reduced until it keeps to this total.
 "category" is one of: {categories}. "reason" is one short sentence in {language} for the person.
-Return a single JSON object with category, reason and parts. Map each input id to its integer triangle count in parts."""
+Return a single JSON object with category, reason, includeColliders and parts. Map each input id to its integer triangle count in parts.
+""" + COLLISION_DECISION
 
 
 def _part_listing(state: State) -> str:
@@ -581,6 +597,7 @@ def _check_budget(copies: dict[str, int]):
         parts = {cid: int(given[cid]) for cid in copies}
         total = sum(n * copies[cid] for cid, n in parts.items())
         return {"parts": parts, "maxTriangles": max(MIN_TRIANGLES, total), "category": raw["category"],
+                "includeColliders": _collision_decision(raw),
                 "reason": str(raw.get("reason") or ""), "source": "agent"}
 
     return check
@@ -596,8 +613,9 @@ def _ask_once(ctx: Any, name: str, instruction: str, check: Callable[[Any], T], 
 def _budget_schema(part_ids: list[str]) -> dict[str, Any]:
     return {
         "type": "object",
-        "required": ["category", "reason", "parts"],
+        "required": ["category", "reason", "parts", "includeColliders"],
         "properties": {
+            "includeColliders": {"type": "boolean"},
             "category": {"type": "string", "enum": list(CATEGORIES)},
             "reason": {"type": "string"},
             "parts": {
@@ -1268,6 +1286,19 @@ def invalidated(state, parts, design, *, new_concept=False):
             continue
         if _build_inputs(old, state.get("modulePlan"), finishes) != _build_inputs(part, design, finishes):
             changed.add(cid)
+    # A mount determines a world-space fit. It is not by itself a request to
+    # recreate a verified local prototype from the parent's new mesh. Keep
+    # actual production dependencies and require new join/clearance checks.
+    # Never transfer this evidence across a new concept or a local edit.
+    if changed and not new_concept and design and state.get("inputKind") != "edit":
+        for cid in dependencies.affected(needs, changed) - changed:
+            current = parts[cid]
+            product = built.get(cid) or {}
+            if (product.get("backend") == "procedural" and current.get("mountOn")
+                    and not current.get("joint") and not current.get("embedIn")
+                    and not any(p.get("jointParent") for p in current["placements"])
+                    and _verified_move(state, previous[cid], current, design, product.get("finishIds") or [])):
+                needs[cid] = current.get("dependsOn") or []
     affected = dependencies.affected(needs, changed)
     return drawings, {cid: None for cid in parts if cid in affected}
 
@@ -1542,6 +1573,32 @@ def _split_name(state):
     return f"split:round{int(state.get('planRound') or 0)}"
 
 
+def _ask_inventory(state, files, instruction, check, schema):
+    """A typed game budget bypasses the estimator. Decide physics in the existing inventory call."""
+    budget = state.get("budget") or {}
+    if (budget.get("maxTriangles") and budget.get("source", "user") == "user"
+            and "includeColliders" not in budget and not state.get("masterOnly")):
+        instruction += "\n" + COLLISION_DECISION
+        schema = {**schema, "required": [*schema.get("required", []), "includeColliders"],
+                  "properties": {**schema["properties"], "includeColliders": {"type": "boolean"}}}
+        validate = check
+
+        def with_decision(raw, verify, selected):
+            try:
+                return {**verify(raw), "includeColliders": selected}
+            except ai.Repair as repair:
+                # A partial answer contains only the requested edits. Keep the
+                # explicit physics decision from the complete inventory.
+                resume = repair.check
+                raise ai.Repair(str(repair), repair.instruction,
+                                lambda reply: with_decision(reply, resume, selected)) from repair
+
+        def check(raw):
+            return with_decision(raw, validate, _collision_decision(raw))
+
+    return _ask_once(gates.context(), _split_name(state), instruction, check, files=files, schema=schema)
+
+
 def _planning_evidence(concept, capacity):
     """Decode once. Independent image observations share no model sessions."""
     from concurrent.futures import ThreadPoolExecutor
@@ -1603,11 +1660,11 @@ def _module_split(state, files, most, drawable, given_pictures=""):
             "\nStructural assetType is cutout_foliage: open surfaces are accepted. A finish is cut out by alphaMode='MASK' with "
             "alphaCutoff, and is seen from behind with doubleSided=true."
         )
-    return _ask_once(
-        gates.context(), _split_name(state),
+    return _ask_inventory(
+        state, files,
         module_plan.lead_request(capacity, most, prior, outline, organic=not drawable) + extra_note + "\n" + _title_request(state) + "\n" + _feedback(state)
         + given_pictures,
-        check, files=files, schema=MODULE_SPLIT_SCHEMA,
+        check, MODULE_SPLIT_SCHEMA,
     )
 
 
@@ -1642,11 +1699,11 @@ def _split_by_part(state: State, files: dict[str, Path], asset_type: str | None,
         return {**parts, **_measurement(state, raw, parts["parts"])}
 
     from ...assembly_alignment import GUIDE
-    plan = _ask_once(
-        gates.context(), _split_name(state),
+    plan = _ask_inventory(
+        state, files,
         SPLIT_PROMPT.format(most=most, feedback=_feedback(state), title=_title_request(state), primitives=", ".join(PRIMITIVES), form_types=FORM_TYPE_MEANING,
                             backends=", ".join(BACKEND_IDS)) + GUIDE + guidance + "\nEach part needs drawingMethod. " + DRAWING_CHOICE + given,
-        _only_fields("parts", validate), files=files, schema=SPLIT_SCHEMA,
+        _only_fields("parts", validate), SPLIT_SCHEMA,
     )
     return {"assetType": asset_type, **plan} if asset_type else plan
 
@@ -1795,6 +1852,8 @@ def split(state: State) -> dict[str, Any]:
         # The name a person gave stays. Of a corrected plan the title stays as well.
         "title": title, "name": state["name"] if state.get("name") and state["name"] != state.get("title") else title,
         "components": {**removed, **components}, "order": order, "targetLength": length,
+        **({"budget": {**state["budget"], "includeColliders": plan["includeColliders"]}}
+           if "includeColliders" in plan else {}),
         **({"history": [{"node": "split", **links}]} if links else {}),
         "assetType": resolved_asset_type,
         "modulePlan": design,
@@ -2384,7 +2443,10 @@ def wait_parts(state: State) -> dict[str, Any]:
         if not (state.get("modulePlan") or {}).get("palette"):
             raise Problem(422, tr("当前版本没有可修改的共享材质"), code="WORKFLOW_BAD_SELECTION")
         transaction = {**state, "built": before, "rebuild": list(revisions)} if revisions else state
-        updated_palette, changed_entries = shared_finishes.merge(ctx, transaction, built, patches)
+        updated_palette, changed_entries, forks = shared_finishes.publish(ctx, transaction, built, patches, assignments)
+        if forks:
+            transaction = {**transaction, "finishBindings": forks}
+            update.setdefault("history", []).append({"node": "wait_parts", "finishBindings": forks})
         update["modulePlan"] = {**state["modulePlan"], "palette": updated_palette}
         synchronized = _sync_sibling_palettes(transaction, built, updated_palette, set(changed_entries))
         part_views.offer_recheck(transaction, queue, built, synchronized, updated_palette)

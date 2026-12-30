@@ -1,4 +1,5 @@
 {
+  "本次交付不需要碰撞体": "Aucun collider requis pour cette livraison",
   "此 CLI 不支持节点模型参数": "Cette CLI ne gère pas les modèles par nœud",
   "本步 {time}": "Étape {time}",
   "上次活动 {time} 前": "Dernière activité il y a {time}",

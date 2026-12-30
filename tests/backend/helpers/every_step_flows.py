@@ -472,7 +472,8 @@ def _from_nothing(world: World, *, modules: bool = False) -> None:
                 "checklist": [
                 {"id": row["id"], "present": "yes", "note": "verified", "view": "front"}
                 for row in _read(session, "checklist.json")["items"]]},
-            "Decide how many triangles": lambda: {"category": "small_prop", "reason": "x", "parts": {name: 300 for name in PARTS}},
+            "Decide how many triangles": lambda: {"category": "small_prop", "reason": "x", "includeColliders": True,
+                                                   "parts": {name: 300 for name in PARTS}},
             "You review a finished 3D model": lambda: {"parts": {name: {"seen": 1, "note": ""} for name in PARTS}, "score": 9.5, "missing": [], "issues": []},
             "Feature checks per prototype": lambda: {
                 "parts": _feature_observations(told),

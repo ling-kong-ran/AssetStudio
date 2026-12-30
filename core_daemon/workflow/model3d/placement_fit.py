@@ -231,7 +231,7 @@ def _seat_repair(row, bodies, locked, deadline, check):
     return {}
 
 
-def propose(path, report, check, *, seconds=12.0, state=None, bodies=None):
+def propose(path, report, check, *, seconds=12.0, state=None, bodies=None, registration=None):
     """Find independent fixes. Reject any new issue in the subsequent assembly check."""
     deadline = time.monotonic() + seconds
     if bodies is None:
@@ -260,7 +260,7 @@ def propose(path, report, check, *, seconds=12.0, state=None, bodies=None):
     from . import mount_fit
 
     if state is not None and state.get("components"):
-        changes = mount_fit.propose(state, report, bodies, changes, deadline, check)
+        changes = mount_fit.propose(state, report, bodies, changes, deadline, check, registration=registration)
         limit = mount_fit.assembly_span(bodies, limit)
     else:
         for row in report.get("interfaceChecks", []):
@@ -746,12 +746,14 @@ def resolve(state, report, ctx):
     assembly = state["assembly"]
     source = Path(assembly["glbPath"])
     bodies = _bodies(source)
+    registration = {}
     moves = (
         {}
         if report.get("ok")
-        else propose(source, report, ctx.check_cancelled, state=state, seconds=18.0, bodies=bodies)
+        else propose(source, report, ctx.check_cancelled, state=state, seconds=18.0, bodies=bodies,
+                     registration=registration)
     )
-    if not moves and not reserve:
+    if not moves and not reserve and not registration:
         return {}
     ctx.check_cancelled()
     # A trial can combine seating, parenting and image alignment into one
@@ -761,7 +763,9 @@ def resolve(state, report, ctx):
         from scipy.spatial import QhullError
 
         try:
-            aligned = _align_static(state, report, ctx, moves, bodies)
+            # Longer witness shifts must not leak into the independent
+            # placement path if the combined trial does not verify.
+            aligned = _align_static(state, report, ctx, {**registration, **moves}, bodies)
         except (cv2.error, QhullError, np.linalg.LinAlgError) as exc:
             raise ValueError("unreliable projection") from exc
         if aligned:

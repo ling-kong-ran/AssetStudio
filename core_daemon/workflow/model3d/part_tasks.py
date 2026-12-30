@@ -260,14 +260,19 @@ def construct(state, *, revisions=None, assignments=None):
             group = surfaces[key]
             if group not in prepared:
                 prepared[group] = {}
-                changes = {cid: task for cid in group if (task := correction(cid, "mat"))}
+                changes = {cid: task for cid in group
+                           if built[cid]["viewReview"].get("finishScope") != "local"
+                           and (task := correction(cid, "mat"))}
                 if changes:
                     for spec in _local_jobs(state, built, needs, changes):
                         owner = next(cid for cid in changes if cid in spec["input"]["members"])
                         prepared[group][f"surface.{owner}"] = spec
             return prepared[group].get(key)
         cid = conditional[key]
-        if task := correction(cid, "shape"):
+        # A scoped material transfer writes a new binding. It consumes
+        # only its own comparison, even while another shared owner is busy.
+        stage = "mat" if built[cid]["viewReview"].get("finishScope") == "local" else "shape"
+        if task := correction(cid, stage):
             spec, = _local_jobs(state, built, needs, {cid: task})
             return spec
         return None
@@ -392,19 +397,36 @@ def review_batch(state, built, batch, queue, synchronized, comparisons):
         elif built[cid].get("geometrySourceSha256") == prior["sha256"]:
             comparisons[cid] = {**baseline, "modelSha256": built[cid]["sha256"]}
     jobs = state.get("workQueue") or {}
-    if (not batch or plan._asked_for(state) or state.get("context") or state.get("repaint")
-            or not any((jobs.get(cid) or {}).get("stage") == "shape" for cid in batch)):
+    # The first wave of a whole-assembly decision has not yet checkpointed a
+    # workQueue. Its dispatched stages are already explicit in buildFromByPart.
+    first_wave = (state.get("buildFromByPart") or {}) if state.get("reviewRevisions") and not jobs else {}
+    if not batch or plan._asked_for(state) or state.get("context") or state.get("repaint"):
+        return current, {}
+    shape_wave = any((jobs.get(cid) or {}).get("stage") == "shape" or first_wave.get(cid) == "shape"
+                     for cid in batch)
+    # A pending explicit geometry edit remains mandatory. Reviewing a temporary
+    # repaint here could replace that request with a material-only correction.
+    # Keep its proof pending until the scheduled build actually returns.
+    waiting = {cid for cid, job in queue.items()
+               if job.get("stage") == "shape" and job.get("request") and not job.get("fitInputs")
+               and cid in comparisons and cid not in batch}
+    if not shape_wave and not waiting:
         return current, {}
     prerequisites = {dep for sources in part_views._needs(state).values() for dep in sources}
-    eligible = synchronized - set(batch) - set(jobs) - set(queue) - prerequisites
+    waiting -= prerequisites
+    eligible = (synchronized - set(batch) - set(jobs) - set(queue) - prerequisites) if shape_wave else set()
     later = {}
     for cid in current:
-        if cid not in eligible or cid not in comparisons:
+        if cid in waiting and cid in pending and cid not in built:
+            later[cid] = comparisons.pop(cid)
+            continue
+        if cid not in comparisons or (cid not in eligible and not (cid in waiting and cid in synchronized)):
             continue
         prior, new = previous[cid], built[cid]
         if (new.get("geometrySourceSha256") != prior["sha256"] or new.get("viewReview")
                 or (new.get("checks") or {}).get("ok") is not True
                 or (prior.get("checks") or {}).get("ok") is not True
+                or (cid not in waiting and (state.get("assemblyFindings") or {}).get(cid))
                 or (state.get("viewRequests") or {}).get(cid) or (state.get("meshComparisons") or {}).get(cid)
                 or (cid not in pending and (prior.get("viewReview") or {}).get("passed") is not True)):
             continue

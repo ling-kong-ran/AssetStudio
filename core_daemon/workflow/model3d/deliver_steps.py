@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from copy import deepcopy
+import hashlib
 import json
 import logging
 import math
@@ -50,7 +51,7 @@ from ...store import Problem, ProductionError, file_digest
 from ...unity import model as unity_model
 from . import fbx_artifact
 from .plan import asset_type_of
-from .. import gates
+from .. import gates, procs
 from . import delivery_checks, lod_checkpoint, master_source
 from ..types import END, Doubt, InterruptRequest, ResumeDecision
 from .state import Model3DState
@@ -132,6 +133,11 @@ def prune_superseded_intermediates(
     return _prune(paths, keep=keep)
 
 
+def includes_colliders(state: Model3DState) -> bool:
+    """A pre-decision budget, including an existing model's direct export, includes physics."""
+    return (state.get("budget") or {}).get("includeColliders", True) is not False
+
+
 def delivery_spec(state: Model3DState) -> dict[str, Any]:
     """Keep the approved game cap and the actual LOD targets with this revision."""
     from .plan import asset_type_of
@@ -139,6 +145,7 @@ def delivery_spec(state: Model3DState) -> dict[str, Any]:
     budget = _effective_budget(state)
     spec = {
         **{key: budget[key] for key in ("category", "platform", "maxTriangles")},
+        "includeColliders": includes_colliders(state),
         "assetType": asset_type_of(state),
     }
     levels = (state.get("lods") or {}).get("levels") or []
@@ -1675,8 +1682,47 @@ def retopo(state: Model3DState) -> dict[str, Any]:
     }
 
 
+def _missing_low():
+    return Problem(422, tr("重拓扑未产出合格低模，保留了原模型"), code="WORKFLOW_RETOPO_REJECTED")
+
+
+def _rejected_topology():
+    return {"passed": False, "faults": [_fault("topology", "", str(_missing_low()), "retopo")]}
+
+
+def judge_retopo(state: Model3DState) -> ResumeDecision:
+    if not (state.get("low") or {}).get("rejected"):
+        return {"action": "approve"}
+    # Consult the same retry budget and solver history as delivery QA. Never
+    # bake, derive LODs or make a collider from a rejected candidate's source.
+    return judge_qa({**state, "qa": _rejected_topology()})
+
+
+def apply_retopo(state: Model3DState, decision: ResumeDecision) -> dict:
+    if not (state.get("low") or {}).get("rejected"):
+        return {}
+    if decision["action"] != "revise":
+        raise _missing_low()
+    current = int(state.get("qaRound") or 0)
+    return {"qa": _rejected_topology(), "qaRound": current + 1,
+            "history": [{"node": "retopo", "decision": "revise", "round": current}]}
+
+
+def route_retopo(state: Model3DState) -> str | None:
+    return "retopo" if (state.get("low") or {}).get("rejected") else None
+
+
 def review_retopo(state: Model3DState) -> InterruptRequest:
     low = state.get("low") or {}
+    if low.get("rejected"):
+        return {
+            "kind": "form_confirm", "title": tr("重拓扑结果"), "summary": str(_missing_low()),
+            "personOnly": judge_retopo(state)["action"] != "revise",
+            "items": [], "assetId": (state.get("master") or {}).get("assetId"),
+            "options": [{"action": "revise", "label": tr("回到重拓扑修复"), "style": "primary", "refusesNote": True},
+                        {"action": "abort", "label": tr("停止"), "style": "danger"}],
+            "data": {"low": low},
+        }
     summary = (
         tr("已完成重拓扑，当前低模 {tris} 个三角面。", tris=low.get("triangles") or 0)
         if low.get("retopo")
@@ -1797,6 +1843,12 @@ def review_bake(state: Model3DState) -> InterruptRequest:
 # Node 5: lod — build_engine_lods, drop thin=True from LOD2 on, keep transparent separate
 # ---------------------------------------------------------------------------
 
+def _physics_with_inspection(state, ctx):
+    """For automatic delivery use the longer inspection window, without delaying LOD approval."""
+    return ((state.get("budget") or {}).get("includeColliders") is True
+            and ctx.unattended() and ctx.parallel_capacity() > 1)
+
+
 @master_source.preserved
 def lod(state: Model3DState) -> dict[str, Any]:
     """Generate LOD0–LOD2 via `engine_lods.build_engine_lods`, dropping `thin=True` nodes from LOD2 on."""
@@ -1808,7 +1860,24 @@ def lod(state: Model3DState) -> dict[str, Any]:
     lod_checkpoint.check_input(state, src_path)
     if src_path is None:
         raise Problem(422, tr("缺少待生成 LOD 的模型文件"))
+    if (state.get("low") or {}).get("rejected"):
+        raise _missing_low()
+    # The analytic exporter copies the validated, painted GLB byte for byte to LOD0.
+    # A different LOD0, grouping or collision contract cannot reuse this computation.
+    if (includes_colliders(state) and not _physics_with_inspection(state, ctx)
+            and (state.get("low") or {}).get("method") == "analytic"
+            and (state.get("baked") or {}).get("sha256") and ctx.parallel_capacity() > 1):
+        from concurrent.futures import ThreadPoolExecutor
 
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="asset-collider") as pool:
+            collision = pool.submit(procs.carried(_collision_for), state, ctx, src_path, prepare=True)
+            result = _lod_levels(state, ctx, src_path)
+            result["lods"]["collisionReceipt"] = collision.result()
+            return result
+    return _lod_levels(state, ctx, src_path)
+
+
+def _lod_levels(state, ctx, src_path):
     budget = _effective_budget(state)
     lod_budget = int(budget["maxTriangles"])
     src_stats = _measure_glb_mesh_stats(src_path)
@@ -1978,13 +2047,22 @@ def collider(state: Model3DState) -> dict[str, Any]:
     """Generate convex colliders via `collider_decomp.build_model_colliders`."""
     ctx = gates.context()
     ctx.check_cancelled()
+    if not includes_colliders(state):
+        ctx.log(tr("本次交付不需要碰撞体"))
+        return {"colliders": {"requested": False},
+                "history": [{"node": "collider", "requested": False}]}
     src_path = _latest_model_path(state, prefer=("lods", "baked", "low", "repaired", "master"))
     if src_path is None:
         raise Problem(422, tr("缺少模型文件，无法生成碰撞体"))
+    if (state.get("low") or {}).get("rejected"):
+        raise _missing_low()
+    if _physics_with_inspection(state, ctx):
+        # Store only a restartable request. No Future crosses a checkpoint.
+        return {"colliders": {"pending": True, "modelSha256": file_digest(src_path)}}
+    return _collision_for(state, ctx, src_path)
 
-    out_dir = ctx.new_dir()
-    col_path = out_dir / "colliders.json"
-    parts_info = _extract_collider_parts(src_path)
+
+def _collision_for(state, ctx, src_path, *, prepare=False):
     # Merge only known rigid placements. Imported or independently moving
     # nodes remain separate, including fixed children of moving assemblies.
     specs=state.get("components") or {}
@@ -1994,6 +2072,37 @@ def collider(state: Model3DState) -> dict[str, Any]:
     static={p["id"] for c in specs.values() if c and not c.get("joint")
             for p in c.get("placements",[]) if p.get("id")}
     static.difference_update(_collect_declared_joints(state,ctx.store))
+    digest = file_digest(src_path)
+    contract = [digest, sorted(static), stage_quality.load_stage_thresholds("collision")]
+    key = "collision:v2:" + hashlib.sha256(json.dumps(contract, sort_keys=True).encode()).hexdigest()
+
+    def generate():
+        with procs.span("collider"):
+            result = _build_colliders(ctx, src_path, static)
+        if file_digest(src_path) != digest:
+            raise lod_checkpoint._invalid()
+        result["colliders"]["sha256"] = file_digest(Path(result["colliders"]["path"]))
+        return result
+
+    receipt = (state.get("lods") or {}).get("collisionReceipt")
+    pending = (state.get("colliders") or {}).get("pending")
+    if not prepare and not pending and (not receipt or receipt["key"] != key):
+        return generate()
+    result = ctx.kept(key, generate)
+    path = Path(result["colliders"]["path"])
+    expected = result["colliders"]["sha256"]
+    if (not path.is_file() or file_digest(path) != expected
+            or receipt and receipt["key"] == key and receipt["sha256"] != expected):
+        raise lod_checkpoint._invalid()
+    if prepare:
+        return {"key": key, "sha256": expected}
+    return result
+
+
+def _build_colliders(ctx, src_path, static):
+    out_dir = ctx.new_dir()
+    col_path = out_dir / "colliders.json"
+    parts_info = _extract_collider_parts(src_path)
     for part in parts_info:
         if part["name"] in static:
             part["rigidGroup"]="static"
@@ -2003,17 +2112,21 @@ def collider(state: Model3DState) -> dict[str, Any]:
     try:
         colliders_list, decomp = collider_decomp.build_model_colliders(parts_info)
     except Exception as exc:
+        ctx.check_cancelled()
         logger.exception("build_model_colliders failed on %s", src_path)
         raise Problem(500, tr("碰撞体生成失败：{reason}", reason=str(exc) or type(exc).__name__),
                       code="WORKFLOW_COLLIDER_FAILED") from exc
 
     col_path.write_text(json.dumps({"colliders": colliders_list}, ensure_ascii=False, allow_nan=False), encoding="utf-8")
     quality: dict[str, Any] | None = None
+    warnings = []
     try:
         quality = delivery_checks.collision(ctx,src_path,colliders_list)
     except Exception as exc:  # QA checks again and settles what a check that cannot run means
+        ctx.check_cancelled()
         logger.warning("check_collision failed during collider node: %s", exc)
-        ctx.log(f"collider: collision quality check failed: {str(exc)}")
+        warnings.append(f"collider: collision quality check failed: {str(exc) or type(exc).__name__}")
+        ctx.log(warnings[-1])
 
     return {
         "colliders": {
@@ -2022,12 +2135,15 @@ def collider(state: Model3DState) -> dict[str, Any]:
             "pieceCount": len(colliders_list),
             "decomposition": decomp,
             "quality": quality,
+            **({"warnings": warnings} if warnings else {}),
         },
         "history": [{"node": "collider", "pieces": len(colliders_list)}],
     }
 
 
-def review_collider(state: Model3DState) -> InterruptRequest:
+def review_collider(state: Model3DState) -> InterruptRequest | None:
+    if not includes_colliders(state) or (state.get("colliders") or {}).get("pending"):
+        return None
     col = state.get("colliders") or {}
     return {
         "kind": "form_confirm",
@@ -2094,7 +2210,8 @@ def qa(state: Model3DState) -> dict[str, Any]:
         raise Problem(422, tr("缺少待体检的模型文件"))
 
     analytic=(state.get("low") or {}).get("method")=="analytic"
-    with delivery_checks.inspection_jobs(ctx,glb_path,analytic=analytic) as (digest,submit):
+    physics = includes_colliders(state) and bool((state.get("colliders") or {}).get("pending"))
+    with delivery_checks.inspection_jobs(ctx, glb_path, analytic=analytic, physics=physics) as (digest, submit):
         result=_inspect_delivery(state,ctx,glb_path,submit)
         result["qa"]["modelSha256"]=digest
         paths = _complete_lod_paths(state.get("lods") or {})
@@ -2185,6 +2302,12 @@ def _run_rig_handoff_check(state: Model3DState, ctx: Any, glb_path: Path) -> dic
 
 def _inspect_delivery(state,ctx,glb_path,submit):
     out_dir = ctx.new_dir()
+    pending = state.get("colliders") or {}
+    physics = None
+    if includes_colliders(state) and pending.get("pending"):
+        if pending["modelSha256"] != file_digest(glb_path):
+            raise lod_checkpoint._invalid()
+        physics = submit(lambda: _collision_for(state, ctx, glb_path), geometry=True)
     budget = _effective_budget(state)
     qa_round = int(state.get("qaRound") or 0)
     engines = [str(e).strip().lower() for e in (state.get("engines") or ["generic"]) if str(e).strip()]
@@ -2369,21 +2492,6 @@ def _inspect_delivery(state,ctx,glb_path,submit):
     else:
         left_out("lod", tr("缺少独立的 LOD0、LOD1 或 LOD2 文件"))
 
-    # 6. Colliders
-    col_state = state.get("colliders") or {}
-    col_list = col_state.get("colliders")
-    if col_list is None and col_state.get("path") and Path(str(col_state["path"])).is_file():
-        col_list = json.loads(Path(str(col_state["path"])).read_text(encoding="utf-8")).get("colliders")
-    if isinstance(col_list, list) and col_list:
-        with check("collision"):
-            col_rep = delivery_checks.collision(ctx,glb_path,col_list)
-            checks_summary["collision"] = {"status": "passed" if col_rep["passed"] else "failed", "report": col_rep}
-            if not col_rep["passed"]:
-                for defect in col_rep.get("defects") or []:
-                    faults.append(_fault("collision", "", str(defect), "none"))
-    else:
-        left_out("collision", "no colliders generated")
-
     # 7. Joints (only when joints are declared on this asset)
     if raw_joints:
         with check("joints"):
@@ -2485,6 +2593,26 @@ def _inspect_delivery(state,ctx,glb_path,submit):
                           referenceSha256=file_digest(Path(reference)),
                           view="concept_perspective" if projection else "concept_ortho")
         ctx.log(f"qa: concept view={visual.get('score')} / 100")
+    # The inspection pool owns any parallel physics job. Join only after the
+    # independent mesh, rig, lighting and export checks have all finished.
+    generated = physics() if physics else {}
+    if not includes_colliders(state):
+        checks_summary["collision"] = {"status": "not_requested", "reason": tr("本次交付不需要碰撞体")}
+    else:
+        col_state = generated["colliders"] if physics else pending
+        col_list = col_state.get("colliders")
+        if col_list is None and col_state.get("path") and Path(str(col_state["path"])).is_file():
+            col_list = json.loads(Path(str(col_state["path"])).read_text(encoding="utf-8")).get("colliders")
+        if isinstance(col_list, list) and col_list:
+            with check("collision"):
+                col_rep = delivery_checks.collision(ctx,glb_path,col_list)
+                checks_summary["collision"] = {"status": "passed" if col_rep["passed"] else "failed", "report": col_rep}
+                if not col_rep["passed"]:
+                    for defect in col_rep.get("defects") or []:
+                        faults.append(_fault("collision", "", str(defect), "none"))
+        else:
+            left_out("collision", "no colliders generated")
+
     passed = (len(faults) == 0) and (len(not_run) == 0)
     qa_result: dict[str, Any] = {
         "passed": passed,
@@ -2498,8 +2626,9 @@ def _inspect_delivery(state,ctx,glb_path,submit):
     ctx.log(f"qa: round={qa_round} passed={passed} faults={len(faults)} notRun={len(not_run)}")
     return {
         "qa": qa_result,
+        **({"colliders": generated["colliders"]} if physics else {}),
         **({"rigReport": rig_report} if rig_report is not None else {}),
-        "history": [{
+        "history": [*generated.get("history", []), {
             "node": "qa",
             "round": qa_round,
             "passed": passed,
@@ -2564,6 +2693,15 @@ def _retry_global_mesh(state, faults):
     if not pending or low.get("reworkRejected"):
         return False
     if low.get("method") != "analytic":
+        # A distant-level ratio fault on an in-budget mesh cannot be
+        # repaired by asking Blender for more quads than the entire LOD0
+        # budget permits. Retain the measured failure for review.
+        if (low.get("triangles") and not low.get("rejected") and not state.get("modulePlan")
+                and not (state.get("master") or {}).get("recipePath")
+                and all(f.get("check") == "lod" for f in pending)):
+            ceiling = _effective_budget(state)["maxTriangles"]
+            if low["triangles"] <= ceiling < 2 * deliver._QUAD_RETOPO_MIN_FACES:
+                return False
         return True
     if (state.get("interfaces") or {}).get("ok") is False:
         # Keep all QA failures, including per-level contacts, so a new
@@ -2671,8 +2809,12 @@ def route_qa(state: Model3DState) -> str | None:
 @lod_checkpoint.verified
 def pack(state: Model3DState) -> dict[str, Any]:
     """Package LODs, colliders, joints, engine-packed textures, and material notes per requested engine."""
+    if includes_colliders(state) and (state.get("colliders") or {}).get("pending"):
+        raise lod_checkpoint._invalid()
     ctx = gates.context()
     ctx.check_cancelled()
+    if (state.get("low") or {}).get("rejected"):
+        raise _missing_low()
     lod0_path = _latest_model_path(state, prefer=("lods", "baked", "low", "repaired", "master"))
     if lod0_path is None:
         raise Problem(422, tr("缺少可打包的交付模型文件"))
@@ -2706,7 +2848,10 @@ def pack(state: Model3DState) -> dict[str, Any]:
     col_state = state.get("colliders") or {}
     col_dst = model_dir / "colliders.json"
     # Use precisely the list that QA inspected, even after a disk interruption.
-    if col_state.get("colliders") is None and col_state.get("path") and Path(str(col_state["path"])).is_file():
+    if not includes_colliders(state):
+        # Godot reads the visible node inventory from this file independently of physics.
+        col_dst.write_text(json.dumps({"colliders": [], "requested": False}), encoding="utf-8")
+    elif col_state.get("colliders") is None and col_state.get("path") and Path(str(col_state["path"])).is_file():
         shutil.copyfile(Path(str(col_state["path"])), col_dst)
     else:
         col_dst.write_text(
@@ -2714,9 +2859,10 @@ def pack(state: Model3DState) -> dict[str, Any]:
             encoding="utf-8",
         )
 
-    if (state.get("low") or {}).get("method") == "analytic":
+    if (state.get("low") or {}).get("method") == "analytic" or not includes_colliders(state):
         physical = json.loads(col_dst.read_bytes())
-        inventory = game_bundle.bind_render_nodes(staged_lods, physical)
+        inventory = game_bundle.bind_render_nodes(staged_lods, physical,
+                                                  omitted_at_distance=lods_state.get("droppedThinNodes") or ())
         col_dst.write_text(json.dumps(inventory, ensure_ascii=False, allow_nan=False), encoding="utf-8")
 
     # Joints via `joints.package`

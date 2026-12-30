@@ -10502,6 +10502,12 @@
       "core_daemon/motion_t2m.py"
     ]
   },
+  "已采用整机复核提出的局部造型修改，将重新渲染复查。": {
+    "text": "已采用整机复核提出的局部造型修改，将重新渲染复查。",
+    "files": [
+      "core_daemon/workflow/model3d/module_build.py"
+    ]
+  },
   "已采用逐角复核提出的局部造型修改，将重新渲染复查。": {
     "text": "已采用逐角复核提出的局部造型修改，将重新渲染复查。",
     "files": [
@@ -14517,6 +14523,12 @@
     "text": "本机保存的工作流和我们签名的不一致，已经删掉，接着做时会重新下载",
     "files": [
       "core_daemon/workflow/package/paid.py"
+    ]
+  },
+  "本次交付不需要碰撞体": {
+    "text": "本次交付不需要碰撞体",
+    "files": [
+      "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
   "本次任务的 imageSource 只能是 global 或 agent": {
@@ -23449,7 +23461,8 @@
       "reason"
     ],
     "files": [
-      "core_daemon/workflow/model3d/module_build.py"
+      "core_daemon/workflow/model3d/module_build.py",
+      "core_daemon/workflow/model3d/part_views.py"
     ]
   },
   "部件 {id} 的投影草稿缺失、已改变或与图纸不符，请重做该件四视图": {

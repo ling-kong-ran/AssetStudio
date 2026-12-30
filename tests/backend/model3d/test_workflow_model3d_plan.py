@@ -451,7 +451,8 @@ def _split_state(**extra):
 
 
 def _estimate(state, triangles=1000, **extra):
-    return {"category": "architecture", "reason": "big", "parts": {cid: triangles for cid in state["order"]}, **extra}
+    return {"category": "architecture", "reason": "big", "includeColliders": True,
+            "parts": {cid: triangles for cid in state["order"]}, **extra}
 
 
 def test_budget_given_by_the_user_makes_no_ai_call(store, monkeypatch):
@@ -460,6 +461,34 @@ def test_budget_given_by_the_user_makes_no_ai_call(store, monkeypatch):
         update = plan.budget(_split_state(budget={"maxTriangles": 12000}))
     assert update["budget"]["maxTriangles"] == 12000 and update["budget"]["source"] == "user"
     assert cli.calls == []
+
+
+@pytest.mark.parametrize("selected", [True, False])
+def test_physics_decision_shares_the_existing_budget_session(store, concept, monkeypatch, selected):
+    state = _split_state(conceptPath=concept, prompt="the same request")
+    reply = _estimate(state, includeColliders=selected)
+    cli = install_cli(monkeypatch, [answer(reply)])
+    with run_context(store):
+        state.update(plan.budget(state))
+    assert state["budget"]["includeColliders"] is selected and len(cli.calls) == 1
+    assert plan.apply_budget(state, {"formValues": {"maxTriangles": 24000}})["budget"]["includeColliders"] is selected
+    check = plan._check_budget({cid: len(state["components"][cid]["placements"]) for cid in state["order"]})
+    for invalid in ("false", 0, None):
+        with pytest.raises(ValueError, match="includeColliders"):
+            check({**reply, "includeColliders": invalid})
+    reply.pop("includeColliders")
+    with pytest.raises(ValueError, match="includeColliders"):
+        check(reply)
+
+
+def test_typed_cap_uses_inventory_for_physics_without_reestimating(store, concept, monkeypatch):
+    state = {"conceptPath": concept, "budget": {"source": "user", "maxTriangles": 20000, "category": "architecture"}, **RIGID}
+    cli = install_cli(monkeypatch, [answer({**fortress_parts(), "includeColliders": False}), answer({"missing": []})])
+    with run_context(store):
+        state.update(plan.split(state))
+        state.update(plan.budget(state))
+    assert len(cli.calls) == 2 and "includeColliders" in cli.calls[0]["instruction"]
+    assert state["budget"]["includeColliders"] is False and state["budget"]["maxTriangles"] == 20000
 
 
 def test_budget_is_estimated_per_part_and_counts_every_copy(store, concept, monkeypatch):
@@ -516,10 +545,10 @@ def test_a_typed_total_scales_the_estimated_parts(store):
 
 def test_an_estimate_may_be_as_large_as_the_model_needs():
     check = plan._check_budget({"spike": 80})
-    assert check({"category": "architecture", "parts": {"spike": 40_000}})["maxTriangles"] == 3_200_000
+    assert check({"category": "architecture", "parts": {"spike": 40_000}, "includeColliders": False})["maxTriangles"] == 3_200_000
     with pytest.raises(ValueError, match="spike"):
-        check({"category": "architecture", "parts": {"spike": 0}})
-    assert check({"category": "small_prop", "parts": {"spike": 2}})["maxTriangles"] == 160
+        check({"category": "architecture", "parts": {"spike": 0}, "includeColliders": True})
+    assert check({"category": "small_prop", "parts": {"spike": 2}, "includeColliders": True})["maxTriangles"] == 160
 
 
 def test_a_run_saved_before_the_split_existed_is_split_first():

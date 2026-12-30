@@ -61,6 +61,7 @@ export interface DeliveryState {
   /** Optional Agent-evaluated or user-edited triangle cap overriding the category table default. */
   customMaxTriangles?: number | null;
   lodLevels?: number[];
+  includeColliders?: boolean;
   onChangeMaxTriangles?: (next: number | null) => void;
   onEstimateBudget?: () => void;
   estimatingBudget?: boolean;
@@ -523,9 +524,11 @@ export default function ModelInspector({
                 </span>
               </Prop>
               <Prop label={t("碰撞体")}>
-                <span className="val-text" title={t("交付流程生成的碰撞体面数上限")}>
-                  {t("每个 ≤ {n} 面", { n: gameBudgets.colliderMaxFaces })}
-                </span>
+                {delivery.includeColliders === false
+                  ? <span className="val-text">{t("本次交付不需要碰撞体")}</span>
+                  : <span className="val-text" title={t("交付流程生成的碰撞体面数上限")}>
+                      {t("每个 ≤ {n} 面", { n: gameBudgets.colliderMaxFaces })}
+                    </span>}
               </Prop>
               <Prop label={t("引擎")} top>
                 <div className="pills" role="group" aria-label={t("交付引擎")}>

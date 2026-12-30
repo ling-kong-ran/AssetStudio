@@ -1,4 +1,5 @@
 {
+  "本次交付不需要碰撞体": "No colliders needed for this delivery",
   "此 CLI 不支持节点模型参数": "This CLI cannot set models per node",
   "本步 {time}": "Step {time}",
   "上次活动 {time} 前": "Last activity {time} ago",

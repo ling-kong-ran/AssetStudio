@@ -526,20 +526,25 @@ def _editable_finishes(state, part, request):
     return {key: palette[key] for key in part["finishIds"]}
 
 
+def checked_shape_patch(patch, source):
+    """Bind a proposed edit to the exact indexed construction the reviewer inspected."""
+    from . import module_build
+
+    if not source or not isinstance(patch, dict) or not patch:
+        raise ValueError("shapePatch requires a supplied geometry source and operation changes.")
+    operations = source["solids"]
+    if module_build._changes(operations, patch) == operations:
+        raise ValueError("shapePatch must change an operation. Omit it to request a separate design.")
+    return {"shapePatch": patch, "shapeSourceSha256": source["sha256"]}
+
+
 def _shape_proposal(raw, source, result):
     """A local construction proposal belongs to this rejected mesh only, never to an approval."""
     if "shapePatch" not in raw or raw["shapePatch"] == {}:
         return
-    from . import module_build
-
-    if (not source or not result["faults"] or any(f["fix"] != "shape" for f in result["faults"])
-            or not isinstance(raw["shapePatch"], dict)):
+    if not result["faults"] or any(f["fix"] != "shape" for f in result["faults"]):
         raise ValueError("shapePatch requires a supplied geometry source and only shape changes.")
-    operations = source["solids"]
-    if module_build._changes(operations, raw["shapePatch"]) == operations:
-        raise ValueError("shapePatch must change an operation. Omit it to request a separate design.")
-    result["shapePatch"] = raw["shapePatch"]
-    result["shapeSourceSha256"] = source["sha256"]
+    result.update(checked_shape_patch(raw["shapePatch"], source))
 
 
 def _finish_proposal(raw, editable, result, validate):
@@ -548,7 +553,11 @@ def _finish_proposal(raw, editable, result, validate):
     from . import assembly_review
 
     if "palettePatch" not in raw or raw["palettePatch"] == {}:
+        if "finishScope" in raw:
+            raise ValueError("finishScope needs a palettePatch.")
         return
+    if raw.get("finishScope") not in ("local", "shared"):
+        raise ValueError('Set finishScope to "local" for this component or "shared" for all bound surfaces.')
     edits = raw["palettePatch"]
     if (not editable or not result["faults"] or any(row["fix"] != "mat" for row in result["faults"])
             or not isinstance(edits, dict) or not edits.keys() <= editable.keys()):
@@ -557,6 +566,7 @@ def _finish_proposal(raw, editable, result, validate):
     if set(solid_surfaces.palette_changes(editable, values)) != set(edits):
         raise ValueError("Each palettePatch entry must change the bound finish. Omit unchanged entries.")
     result["palettePatch"] = values
+    result["finishScope"] = raw["finishScope"]
 
 
 def inspect(ctx, state: State, extras: dict[str, Path] | None = None, *,
@@ -688,8 +698,9 @@ requested result. Requested changes take priority. Compare what should remain an
 
         reference += (
             "\nIf every requested change concerns materials and can be expressed as parameter edits, "
-            "you can include one palettePatch in this answer. It will be applied to the listed finish IDs, "
-            "coordinated with other proposals and independently rendered and reviewed again. "
+            'you can include one palettePatch with finishScope="local" to change only this component, '
+            'or finishScope="shared" to change all components bound to the listed finish IDs. '
+            "Every changed component is independently rendered and reviewed again. "
             "Omitting it leaves the repair to the design step. " + solid_surfaces.patch_format()
             + "\nEditable finishes bound on this component: " + json.dumps(editable, ensure_ascii=False) + "\n"
         )
@@ -818,6 +829,43 @@ def _dependent(request=None):
     return {"stage": "shape", "request": "\n".join(filter(None, [request, changed]))}
 
 
+def _assembly_patches(state, requested):
+    """Only the current high-poly decision may attach an edit to the initial queue.
+
+    Later waves consume the queued copy. In particular, a camera rejection after this
+    edit must never pick up the original proposal again from the assembly history.
+    """
+    history = state.get("history") or []
+    action = history[-1] if history else {}
+    if (not requested or action.get("node") != "highpoly" or action.get("decision") != "revise"
+            or "shapePatches" not in action):
+        return {}
+    from . import assemble
+
+    patches = action["shapePatches"]
+    revision = state.get("reviewRound")
+    if (not isinstance(patches, dict) or not patches.keys() <= set(requested) or not patches.keys() <= set(state["order"])
+            or not patches.keys() <= set(action.get("rebuild") or ()) or not revision
+            or not state.get("reviewRevisions") or state.get("repaint") or state.get("circled")
+            or state.get("personRound") == revision or state.get("finishLocks")):
+        raise assemble._review_changed()
+    result = {}
+    for cid, proposal in patches.items():
+        source = (state.get("built") or {}).get(cid) or {}
+        if (not isinstance(proposal, dict)
+                or set(proposal) != {"shapePatch", "shapeSourceSha256", "modelSha256", "request"}
+                or not isinstance(proposal["shapePatch"], dict) or not proposal["shapePatch"]
+                or not proposal["modelSha256"] or proposal["modelSha256"] != source.get("sha256")
+                or not proposal["shapeSourceSha256"] or proposal["shapeSourceSha256"] != source.get("constructionSha256")
+                or proposal["request"] != (state.get("buildFeedback") or {}).get(cid)
+                or (state.get("buildFromByPart") or {}).get(cid) != "shape"
+                or ((state.get("orbitReview") or {}).get("pictures") or {}).get(cid)
+                or (state.get("finishTransfers") or {}).get(cid)):
+            raise assemble._review_changed()
+        result[cid] = {**proposal, "componentId": cid, "assemblyRevision": revision}
+    return result
+
+
 def dispatch(state: State) -> tuple[State, dict, list[str]]:
     """Only dispatch independent jobs. Prerequisites complete after their visual checks, not after compilation."""
     from .. import dependencies
@@ -826,6 +874,7 @@ def dispatch(state: State) -> tuple[State, dict, list[str]]:
     queue = dict(state.get("workQueue") or {})
     requested = state.get("rebuild") or []
     if not queue:
+        proposals = _assembly_patches(state, requested)
         affected = dependencies.affected(needs, requested) if requested else set(needs)
         # A material correction can affect other surfaces, but does not by itself
         # invalidate the fit of an approved consumer. Keep that job until the proof arrives.
@@ -848,6 +897,8 @@ def dispatch(state: State) -> tuple[State, dict, list[str]]:
                 continue
             job = {"request": (state.get("buildFeedback") or {}).get(cid),
                    "stage": (state.get("buildFromByPart") or {}).get(cid) or state.get("buildFrom")}
+            if cid in proposals:
+                job["assemblyPatch"] = proposals[cid]
             if requested and cid not in requested:
                 if (cid in causes and not job["request"] and not (state.get("viewRequests") or {}).get(cid)
                         and all((state.get("buildFromByPart") or {}).get(source) == "mat"
@@ -869,8 +920,10 @@ def dispatch(state: State) -> tuple[State, dict, list[str]]:
     if any(queue[cid].get("repaint") for cid in active):
         active = [cid for cid in active if queue[cid].get("repaint")]
     jobs = {cid: queue.pop(cid) for cid in active}
+    selected = {cid: item["assemblyPatch"] for cid, item in jobs.items() if "assemblyPatch" in item}
     work = {**state, "buildFeedback": {cid: item.get("request") for cid, item in jobs.items()},
             "buildFromByPart": {cid: item.get("stage") for cid, item in jobs.items()},
+            **({"assemblyPatches": selected} if selected or "assemblyPatches" in state else {}),
             "finishTransfers": {cid: item["finishTransfer"] for cid, item in jobs.items() if item.get("finishTransfer")},
             "repaint": next((item["repaint"] for item in jobs.values() if item.get("repaint")), {})}
     return work, queue, active
@@ -992,7 +1045,8 @@ def _assignment(state, cid):
             **({"editableFinishes": editable} if (editable := _editable_finishes(state, part, request)) else {}),
             **({"shapeSource": {k: part[k] for k in ("constructionPath", "constructionSha256")}}
                if editable and state.get("modulePlan") and part.get("constructionPath") and not baseline
-               and not comparison and not notes and not state.get("reviewRound") else {}),
+               and not comparison and (not state.get("reviewRound") or state.get("personRound") != state["reviewRound"])
+               else {}),
             **({"finishComparison": baseline} if baseline else {}),
             **({"meshComparison": comparison} if comparison else {}),
             **({"requiredFeatures": needed} if needed else {}),
@@ -1090,6 +1144,22 @@ def offer_recheck(state, queue, built, synchronized, palette=None):
     before = state.get("built") or {}
     for cid in synchronized.intersection(queue):
         job, previous, current = queue[cid], before[cid], built[cid]
+        if "assemblyPatch" in job:
+            from . import assemble
+
+            # The pending edit refers to the pre-sync GLB and construction. A legitimate
+            # finish transfer invalidates that proposal but not the original instruction.
+            proposal = job["assemblyPatch"]
+            if (proposal["modelSha256"] != previous["sha256"]
+                    or proposal["shapeSourceSha256"] != previous["constructionSha256"]
+                    or current.get("geometrySourceSha256") != previous["sha256"]):
+                raise assemble._review_changed()
+            if (previous["sha256"], previous["constructionSha256"]) != (current["sha256"], current["constructionSha256"]):
+                queue[cid] = {k: v for k, v in job.items() if k != "assemblyPatch"}
+                gates.context().doubt({"nodeId": "wait_parts", "componentId": cid, "tried": 1,
+                                       "what": tr("部件 {id} 的局部造型修改未通过校验，已交给建模步骤修正。{reason}",
+                                                  id=cid, reason=str(assemble._review_changed()))})
+            continue
         prior = previous.get("viewReview") or {}
         if (job.get("stage") != "mat" or previous["sha256"] == current["sha256"]
                 or not current["checks"].get("ok")):
@@ -1137,6 +1207,19 @@ def _reuse_fit(state, queue, passed):
         if (pair["modelSha256"] == part["sha256"] and (part.get("checks") or {}).get("ok") is True
                 and part.get("geometrySourceSha256") == pair["previousSha256"]):
             verified[cid] = pair["previousSha256"]
+    # If a repeated finish decision reproduced the exact prerequisite bytes,
+    # there is no before/after lighting pair. The original mesh itself is the
+    # fit proof, but it must still have passed this round's actual inspection.
+    for job in queue.values():
+        for cid, digest in (job.get("fitInputs") or {}).items():
+            if cid not in passed or cid in verified:
+                continue
+            part = state["built"][cid]
+            if (digest and part.get("sha256") == digest and (part.get("checks") or {}).get("ok") is True
+                    and trusted(cid, state["sheets"][cid], part)):
+                checked_sheet(state, cid)
+                checked_mesh(cid, part)
+                verified[cid] = digest
     if not verified:
         return
     changing = {cid for cid, job in queue.items() if not job.get("fitInputs") and job["stage"] != "mat"}
@@ -1325,13 +1408,22 @@ def wait_views(state: State) -> dict:
         if tried >= ctx.policy()["maxRework"] and not gates.retrying():
             raise Problem(422, tr("部件 {id} 返修 {n} 次后仍未通过四视图复核。{why}", id=cid, n=tried, why=correction),
                           code="WORKFLOW_VIEWS_MISMATCH")
-        queue[cid] = _correction(state, cid, report, faults)
+        job = queue.get(cid) or {}
+        task = _correction(state, cid, report, faults)
+        if (job.get("stage") == "shape" and job.get("request") and not job.get("fitInputs")
+                and (state.get("finishComparisons") or {}).get(cid)):
+            # A prerequisite can require an immediate check of an intermediate
+            # repaint. A new issue cannot cancel its still-unperformed shape edit.
+            requests = dict.fromkeys([job["request"], task["request"]])
+            task = {"stage": "shape", "request": "\n".join(requests)}
+        queue[cid] = task
         attempts[cid] = tried + 1
     if state.get("context"):
         return {"editReports": reports, "viewBatch": []}
     if revised := _confirm_wider_rework(state, built):
         return revised
-    _fulfill(state, queue, {cid for cid, part in built.items() if part["viewReview"]["passed"]})
+    _fulfill({**state, "built": {**(state.get("built") or {}), **built}}, queue,
+             {cid for cid, part in built.items() if part["viewReview"]["passed"]})
     if not queue and not state.get("deferredViews"):
         require_complete({**state, "built": {**(state.get("built") or {}), **built}})
     return {"built": built, "viewBatch": [], "earlyViews": [], "workQueue": queue, "viewRetries": attempts if queue else {},

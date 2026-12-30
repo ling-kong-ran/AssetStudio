@@ -258,6 +258,34 @@ def test_split_repairs_invalid_finish_without_repeating_the_layout(tmp_path, mon
     assert raw["palette"]["edge"][1] == 12
 
 
+@pytest.mark.parametrize("field,bad,good", [
+    ("edge", [-0.3, -0.1, 0.2], [0.3, -0.1, 0.2]),
+    ("micro", [0.6, 0.3], [0.6, 0.3, 0.4]),
+    ("clearcoat", [True, 0.3], [0.1, 0.3]),
+])
+def test_split_repairs_only_bad_surface_vectors_and_preserves_the_physics_decision(
+        tmp_path, monkeypatch, field, bad, good):
+    image = tmp_path / "reference.png"
+    Image.new("RGB", (90, 74)).save(image)
+    raw = _flat()
+    raw["includeColliders"] = False
+    raw["palette"]["edge"] = ["8c9499", 0.3, 0.6, {field: bad, "seed": 71}]
+    fixed = {"vectors": {"edge": {field: good}}}
+    cli = install_cli(monkeypatch, [json.dumps(raw), json.dumps(fixed)])
+    with run_context(FakeStore(tmp_path)):
+        result = plan._module_split({"assetType": "rigid_assembly", "budget": {"maxTriangles": 2300}},
+                                    {"concept.png": image}, 6, True)
+    assert len(cli.calls) == 2 and result["includeColliders"] is False
+    instruction = cli.calls[1]["instruction"]
+    assert "vectors" in instruction and "8c9499" not in instruction and "Raised cabinet" not in instruction
+    assert result["modulePlan"]["palette"]["edge"][:4] == ["8c9499", 0.3, 0.6, {field: good, "seed": 71}]
+    retry = module_plan.repair_rows(module_plan.grouped(raw), module_plan.expand, "invalid vector")
+    for unexpected in ({"vectors": {}}, {"vectors": {"edge": {"seed": 33}}}, {**fixed, "includeColliders": True}):
+        with pytest.raises(ValueError):
+            retry.check(unexpected)
+    assert raw["palette"]["edge"][3][field] == bad
+
+
 def test_split_repair_keeps_valid_members_even_when_a_majority_need_fixes():
     raw = _plan()
     fixed = {}

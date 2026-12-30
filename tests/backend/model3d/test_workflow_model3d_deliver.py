@@ -266,6 +266,23 @@ def test_bake_never_matches_parts_by_position(ctx, tmp_path, monkeypatch):
 # ---------------------------------------------------------------- lod
 
 
+def test_lod_checks_the_master_after_generation_even_without_colliders(ctx, tmp_path, monkeypatch):
+    master = box(tmp_path / "master.glb")
+    state = {"master": {"path": str(master), "sha256": file_digest(master)},
+             "baked": {"path": str(box(tmp_path / "baked.glb"))},
+             "budget": {**budget(), "includeColliders": False}}
+
+    def changed(*args):
+        master.write_bytes(b"changed during LOD generation")
+        return {"lods": {}}
+
+    monkeypatch.setattr(ds, "_lod_levels", changed)
+    with pytest.raises(Problem) as exc:
+        ds.lod(state)
+    assert exc.value.code == "MASTER_INTEGRITY"
+    assert master.read_bytes() == b"changed during LOD generation"
+
+
 def test_the_far_lod_drops_thin_parts_and_every_lod_keeps_transparent_materials_apart(ctx, tmp_path, monkeypatch):
     monkeypatch.setattr(collider_decomp, "build_model_colliders", lambda parts: pytest.fail("the next step makes the colliders"))
     source = chest(tmp_path / "chest.glb")
@@ -280,6 +297,12 @@ def test_the_far_lod_drops_thin_parts_and_every_lod_keeps_transparent_materials_
                       for n in gltf["nodes"] if "mesh" in n})
     assert found == [steel | ice, steel | ice, {"Base": ["Steel"]} | ice]
     assert lods["droppedThinNodes"] == ["Antenna"]
+    levels = [Path(p) for p in lods["paths"]]
+    inventory = ds.game_bundle.bind_render_nodes(levels, {"colliders": []}, omitted_at_distance=lods["droppedThinNodes"])
+    refs = {item["name"]: item["lodNodes"] for item in inventory["renderNodes"]}
+    assert refs["Antenna"][2] is None and all(i is not None for i in refs["Base"] + refs["Lid"])
+    with pytest.raises(ValueError, match="inventory"):
+        ds.game_bundle.bind_render_nodes(levels, {"colliders": []})
     assert lods["transparentSeparated"] is True and lods["transparentMaterials"] == ["Ice"]
     counts = [level["triangles"] for level in lods["levels"]]
     assert counts[0] >= counts[1] >= counts[2] > 0 and file_digest(source) == digest
@@ -565,6 +588,77 @@ def test_pack_caps_each_atlas_at_source_resolution(tmp_path):
     for entry, size in zip(packed, (32, 128), strict=True):
         with Image.open(entry["files"]["albedo"]) as image:
             assert entry["resolution"] == size and image.size == (size, size)
+
+
+def test_requested_physics_overlaps_inspection_and_resumes_only_for_its_actual_lod(ctx, with_lods, monkeypatch):
+    import threading
+    from core_daemon.workflow import runtime
+
+    monkeypatch.setattr(runtime, "available_memory_gb", lambda: 10.0)
+    monkeypatch.setattr(material_process, "run_light_check", even_light)
+    actual = collider_decomp.build_model_colliders
+    rendezvous = threading.Barrier(2, timeout=10)
+    generated = []
+
+    def geometry(*args, **kwargs):
+        generated.append(True)
+        rendezvous.wait()
+        return actual(*args, **kwargs)
+
+    def probe(*args, **kwargs):
+        rendezvous.wait()
+        return same_after_export(*args, **kwargs)
+
+    monkeypatch.setattr(collider_decomp, "build_model_colliders", geometry)
+    monkeypatch.setattr(ds, "_run_export_roundtrip_probe", probe)
+    state = {**with_lods, "budget": {**with_lods["budget"], "includeColliders": True}}
+    state.update(ds.collider(state))
+    assert state["colliders"]["pending"] and ds.review_collider(state) is None
+    with pytest.raises(Problem):
+        ds.pack(state)
+    with pytest.raises(Problem):
+        ds.qa({**state, "colliders": {**state["colliders"], "modelSha256": "changed"}})
+    result = ds.qa(state)
+    assert result["qa"]["checks"]["collision"]["status"] == "passed"
+    assert result["colliders"]["pieceCount"] and not result["colliders"].get("pending")
+    monkeypatch.setattr(ds, "_run_export_roundtrip_probe", same_after_export)
+    assert ds.qa(state)["colliders"] == result["colliders"]
+    assert len(generated) == 1
+    spoil(result["colliders"]["path"])
+    with pytest.raises(Problem):
+        ds.qa(state)
+
+
+def test_physics_opt_out_keeps_visual_nodes_and_other_checks(ctx, tmp_path, monkeypatch):
+    from zipfile import ZipFile
+
+    model = box(tmp_path / "visual.glb", (0.3, 0.3, 0.3), subdiv=2, texture=1024)
+    quality = {"errorPixelRatio": 0, "activeUVPixels": 500, "projectionHitRatio": 1.0}
+    state = {
+        "name": "Study", "assetType": "rigid_assembly", "engines": ["godot"],
+        "budget": {**budget(), "includeColliders": False}, "master": {"path": str(model)},
+        "baked": {"path": str(model), "baked": True, "parts": [{"name": "Crate", "bakeQuality": quality}]},
+    }
+    monkeypatch.setattr(ds, "_run_export_roundtrip_probe", same_after_export)
+    monkeypatch.setattr(material_process, "run_light_check", even_light)
+    monkeypatch.setattr(collider_decomp, "build_model_colliders", lambda *_: pytest.fail("unrequested hulls"))
+    monkeypatch.setattr(ds.delivery_checks, "collision", lambda *_: pytest.fail("unrequested collision audit"))
+    state |= ds.lod(state)
+    state |= ds.collider(state)
+    assert state["colliders"] == {"requested": False} and ds.review_collider(state) is None
+    state |= ds.qa(state)
+    checks = state["qa"]["checks"]
+    assert checks["collision"]["status"] == "not_requested" and checks["lod"]["status"] == "passed"
+    assert not state["qa"]["notRun"] and state["qa"]["passed"]
+    package = ds.pack(state)["package"]
+    assert package["deliverySpec"]["includeColliders"] is False
+    with ZipFile(package["files"]["godot"]["bundle"]) as archive:
+        data = json.loads(archive.read("colliders.json"))
+        assert data["colliders"] == [] and data["requested"] is False
+        assert [row["name"] for row in data["renderNodes"]] == ["Crate"]
+    state["budget"].pop("includeColliders")
+    failed = ds.qa(state)["qa"]
+    assert not failed["passed"] and failed["checks"]["collision"]["status"] == "not_run"
 
 
 def test_pack_writes_models_joints_textures_and_notes_for_every_engine(ctx, tmp_path):

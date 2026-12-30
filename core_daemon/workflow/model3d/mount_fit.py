@@ -101,13 +101,8 @@ def travel_limit(span):
     return span * 0.06
 
 
-def _depth_shift(state, name, host, body, normal, reach):
-    """Intersect one measured view ray with the peer's witness plane.
-
-    A nearest-point correction can slide the visible outline. A translation
-    along the centre ray keeps its projection fixed. The plane is only a
-    proposal: the actual meshes, joint sweep and image still need rechecking.
-    """
+def _mount_ray(state, name, host, body):
+    """Only an unambiguous reference and one declared host can anchor a longer move."""
     from . import blockout, outline_review
 
     camera = state.get("camera") or {}
@@ -124,9 +119,11 @@ def _depth_shift(state, name, host, body, normal, reach):
     if (parts[owners[name]].get("mountOn") != [owners[host]]
             or len(parts[owners[host]]["placements"]) != 1):
         return None
-    ray = blockout.world_camera_direction(camera, ((body.lo + body.hi) * 0.5).tolist())
-    if ray is None:
-        return None
+    return blockout.world_camera_direction(camera, ((body.lo + body.hi) * 0.5).tolist())
+
+
+def _depth_shift(ray, normal, reach):
+    """A translation along the centre ray keeps the centre projection fixed."""
     along = float(normal @ ray)
     squared = float(normal @ normal)
     if not 0 < squared <= abs(along) * reach:
@@ -159,7 +156,7 @@ def _candidates(body, other, extent, attached, cluster):
     return shifts
 
 
-def propose(state, report, bodies, seed, deadline, check):
+def propose(state, report, bodies, seed, deadline, check, *, registration=None):
     from .placement_fit import _distance, _overlap
 
     records = report["joints"]["joints"]
@@ -228,12 +225,19 @@ def propose(state, report, bodies, seed, deadline, check):
             elif (explicit and distance > reach and row.get("contactRequired") and seats[name] == {host}
                   and not touches[name] and len(tasks[name]) == 1 and host not in changes
                   and report.get("clearanceStatus") == "ready"):
-                # For longer gaps only a depth-only move is eligible. Keep
-                # both the existing part bound and the total assembly bound.
+                # Only a depth move may be used as an independent correction.
+                # A move across the image needs a new, verified contour fit.
                 travel = min(max(body.hi - body.lo) * 0.18, travel_limit(assembly_span(bodies, extent)))
-                shift = _depth_shift(state, name, host, body, witness[1] - witness[0], travel)
+                ray = _mount_ray(state, name, host, body)
+                if ray is None:
+                    continue
+                normal = witness[1] - witness[0]
+                shift = _depth_shift(ray, normal, travel)
                 if shift is not None and _distance(body, bodies[host], shift)[0] <= tol:
                     changes[name] = shift
+                elif (registration is not None and np.linalg.norm(normal) <= travel
+                      and _distance(body, bodies[host], normal)[0] <= tol):
+                    registration[name] = normal
             continue
         if volume(name) is None:
             continue

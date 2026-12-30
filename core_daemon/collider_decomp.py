@@ -18,6 +18,7 @@ Strategy:
 """
 from __future__ import annotations
 
+import hashlib
 from itertools import count, product
 from typing import Any
 
@@ -26,6 +27,7 @@ from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import ConvexHull, HalfspaceIntersection, QhullError
 
+from .memory_cache import MemoryCache
 from .stage_quality import load_stage_thresholds
 from .workflow import procs
 
@@ -215,6 +217,12 @@ def bounded_convex_hull(
     return best_verts, best_vol
 
 
+# A plane usually cuts only some connected islands. Repeated islands share
+# the scalar volume, never the dense mesh. Eviction only costs a new hull.
+_hull_volumes = MemoryCache(2 * 1024 * 1024)
+
+
+@_hull_volumes.memoize(lambda points: (points.shape, points.dtype.str, hashlib.sha256(np.ascontiguousarray(points)).digest()))
 def _fast_hull_vol(points: np.ndarray) -> float:
     """Fast approximate convex hull volume for scoring candidate splits/merges."""
     if len(points) < 4:
@@ -232,7 +240,10 @@ def _connected_triangle_components(pts: np.ndarray, faces: np.ndarray) -> list[t
         return []
     span = float(max(np.ptp(pts, axis=0).max(), 1e-6))
     eps = max(span * 1e-5, 1e-6)
-    _, inv = np.unique(np.rint(pts / eps).astype(np.int64), axis=0, return_inverse=True)
+    # Weld integer triples by their exact bytes. A structured axis sort spends
+    # most of its time comparing individual Python records on dense split trials.
+    rounded = np.ascontiguousarray(np.rint(pts / eps), dtype=np.int64)
+    _, inv = np.unique(rounded.view(np.dtype((np.void, rounded.strides[0]))), return_inverse=True)
     wf = inv.ravel()[faces]
     n_w = int(wf.max()) + 1
     e0 = np.concatenate([wf[:, 0], wf[:, 1], wf[:, 2]])
@@ -394,84 +405,52 @@ def _clip_triangles_by_plane(
 
     neg_tris_list: list[np.ndarray] = []
     pos_tris_list: list[np.ndarray] = []
-    neg_verts_extra: list[np.ndarray] = []
-    pos_verts_extra: list[np.ndarray] = []
-
     if all_neg.any():
         neg_tris_list.append(faces[all_neg])
     if all_pos.any():
         pos_tris_list.append(faces[all_pos])
 
+    full_p = pts
     if straddle.any():
-        st_f = faces[straddle]
-        st_s = tri_sd[straddle]
-        base_n = len(pts)
-        base_p = len(pts)
-        # Vectorized clip: classify each straddling triangle by whether 1 vertex is on neg side or 1 is on pos side
-        neg_cnt = (st_s < 0.0).sum(axis=1)
-        new_neg_t: list[list[int]] = []
-        new_pos_t: list[list[int]] = []
-        for idx_s in range(len(st_f)):
-            f = st_f[idx_s]
-            s = st_s[idx_s]
-            if neg_cnt[idx_s] == 1:
-                # 1 vertex on neg side (v0), 2 on pos side (v1, v2)
-                k = int(np.argmin(s))
-                v0, v1, v2 = int(f[k]), int(f[(k + 1) % 3]), int(f[(k + 2) % 3])
-                s0, s1, s2 = float(s[k]), float(s[(k + 1) % 3]), float(s[(k + 2) % 3])
-                t01 = s0 / (s0 - s1)
-                t02 = s0 / (s0 - s2)
-                p01 = pts[v0] + t01 * (pts[v1] - pts[v0])
-                p02 = pts[v0] + t02 * (pts[v2] - pts[v0])
-                in1, in2 = base_n, base_n + 1
-                base_n += 2
-                neg_verts_extra.extend([p01, p02])
-                new_neg_t.append([v0, in1, in2])
+        # Rotate each triangle so its isolated vertex comes first. Its two
+        # incident edges intersect the plane in points shared by both halves.
+        tri = faces[straddle]
+        signed = tri_sd[straddle]
+        neg_first = (signed < 0).sum(axis=1) == 1
+        first = np.where(neg_first, signed.argmin(axis=1), signed.argmax(axis=1))
+        indices = (first[:, None] + np.arange(3)) % 3
+        v = np.take_along_axis(tri, indices, axis=1)
+        dist = np.take_along_axis(signed, indices, axis=1)
+        ratio = dist[:, :1] / (dist[:, :1] - dist[:, 1:])
+        origin = pts[v[:, :1]]
+        extra = origin + ratio[:, :, None] * (pts[v[:, 1:]] - origin)
+        full_p = np.vstack((pts, extra.reshape(-1, 3)))
+        start = len(pts) + 2 * np.arange(len(tri))
+        isolated = np.column_stack((v[:, 0], start, start + 1))
+        quad = np.stack((np.column_stack((start, v[:, 1], v[:, 2])),
+                         np.column_stack((start, v[:, 2], start + 1))), axis=1)
+        for pieces, single in ((neg_tris_list, neg_first), (pos_tris_list, ~neg_first)):
+            # Keep the input face order, including the two triangles of a quad.
+            count = np.where(single, 1, 2)
+            end = count.cumsum()
+            cut = np.empty((end[-1], 3), dtype=np.int64)
+            cut[end[single] - 1] = isolated[single]
+            cut[end[~single] - 2] = quad[~single, 0]
+            cut[end[~single] - 1] = quad[~single, 1]
+            pieces.append(cut)
 
-                ip1, ip2 = base_p, base_p + 1
-                base_p += 2
-                pos_verts_extra.extend([p01, p02])
-                new_pos_t.append([ip1, v1, v2])
-                new_pos_t.append([ip1, v2, ip2])
-            else:
-                # 1 vertex on pos side (v0), 2 on neg side (v1, v2)
-                k = int(np.argmax(s))
-                v0, v1, v2 = int(f[k]), int(f[(k + 1) % 3]), int(f[(k + 2) % 3])
-                s0, s1, s2 = float(s[k]), float(s[(k + 1) % 3]), float(s[(k + 2) % 3])
-                t01 = s0 / (s0 - s1)
-                t02 = s0 / (s0 - s2)
-                p01 = pts[v0] + t01 * (pts[v1] - pts[v0])
-                p02 = pts[v0] + t02 * (pts[v2] - pts[v0])
-                ip1, ip2 = base_p, base_p + 1
-                base_p += 2
-                pos_verts_extra.extend([p01, p02])
-                new_pos_t.append([v0, ip1, ip2])
-
-                in1, in2 = base_n, base_n + 1
-                base_n += 2
-                neg_verts_extra.extend([p01, p02])
-                new_neg_t.append([in1, v1, v2])
-                new_neg_t.append([in1, v2, in2])
-
-        if new_neg_t:
-            neg_tris_list.append(np.asarray(new_neg_t, dtype=np.int64))
-        if new_pos_t:
-            pos_tris_list.append(np.asarray(new_pos_t, dtype=np.int64))
-
-    def _compact(tris_l: list[np.ndarray], extra_v: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray] | None:
+    def _compact(tris_l: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray] | None:
         if not tris_l:
             return None
         all_t = np.vstack(tris_l)
-        if len(all_t) == 0:
-            return None
-        full_p = np.vstack([pts, np.asarray(extra_v, dtype=np.float64)]) if extra_v else pts
-        used, remap = np.unique(all_t, return_inverse=True)
+        used = np.zeros(len(full_p), dtype=bool)
+        used[all_t] = True
         sub_p = full_p[used]
         if len(sub_p) < 4:
             return None
-        return sub_p, remap.reshape(-1, 3)
+        return sub_p, used.cumsum()[all_t] - 1
 
-    return _compact(neg_tris_list, neg_verts_extra), _compact(pos_tris_list, pos_verts_extra)
+    return _compact(neg_tris_list), _compact(pos_tris_list)
 
 
 def _components_hull_vol(pts: np.ndarray, faces: np.ndarray) -> float:
@@ -551,15 +530,20 @@ def _best_plane_split(
             left, right = _clip_triangles_by_plane(pts, faces, normal, off)
             if left is None or right is None:
                 continue
-            lv = _components_hull_vol(left[0], left[1])
-            rv = _components_hull_vol(right[0], right[1])
-            if lv + rv < best_vol_sum:
-                best_vol_sum = lv + rv
-                best_split = (left, right)
             # Track cleanest midpoint bisection along longest span to open closed genus>=1 loops
             if allow_loop_bisect and abs((off - p_min) / span - 0.5) < 0.08:
                 if best_bisect is None or span > best_bisect[0]:
                     best_bisect = (span, left, right)
+            # Hull volumes cannot be negative. Test the side spanning the larger
+            # interval first to avoid building the other hull for a losing cut.
+            first, second = (left, right) if off - p_min >= p_max - off else (right, left)
+            volume = _components_hull_vol(*first)
+            if volume >= best_vol_sum:
+                continue
+            volume += _components_hull_vol(*second)
+            if volume < best_vol_sum:
+                best_vol_sum = volume
+                best_split = (left, right)
 
     if best_split is None:
         if allow_loop_bisect and best_bisect is not None and parent_hull_vol > max(1e-9, 1.35 * vis_vol_est):

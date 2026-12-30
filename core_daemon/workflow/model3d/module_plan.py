@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ...ai import Repair
 from ...solid_surfaces import validate_palette, validate_palette_keys
-from ...surface_program import LAYER_FORMAT, TILE_SAMPLES
+from ...surface_program import LAYER_FORMAT, TILE_SAMPLES, VECTOR_FORMAT, vector_errors
 from ..types import ChildSpec
 from .state import DRAWING_CHOICE
 
@@ -64,11 +64,10 @@ Palette: first three values required, colour is surface sRGB before lighting. Op
 {},0,1,1 respectively. Emission multiplies colour into light, opacity controls coverage, variation scales layers
 and micro. surface={} is uniform. Optional surface fields:
 - """ + LAYER_FORMAT + " " + TILE_SCALE + """
-- seed: uint32. micro:[tone,roughnessVariation,relief] nonnegative sub-tile noise down to one texel.
-  Unit strength changes colour by ~20%, roughness by ~0.1 and slope by ~3 degrees.
-- edge/contact: [darkening01,roughDelta,metalDelta] at convex edges/surface contacts measured on the mesh.
-- clearcoat:[amount01,roughness01]. transmission:[amount01,ior1to4] passes light independently of opacity,
-  enabling volume:[attenuationRGBHex,attenuationDistanceM,thicknessM].
+- """ + VECTOR_FORMAT + """
+- seed: uint32. micro changes sub-tile noise down to one texel. Unit strength changes colour by ~20%,
+  roughness by ~0.1 and slope by ~3 degrees. Positive transmission enables
+  volume:[attenuationRGBHex,attenuationDistanceM,thicknessM] independently of opacity.
 """
 
 
@@ -284,6 +283,33 @@ def _repair_palette(raw, verify, error):
     if not failed:
         return None
 
+    vectors = {}
+    for key in failed:
+        entry = palette[key]
+        if not (isinstance(entry, list) and len(entry) > 3 and isinstance(entry[3], dict)):
+            break
+        fields = vector_errors(entry[3])
+        if not fields:
+            break
+        vectors[key] = {field: {"value": entry[3][field], "issue": reason} for field, reason in fields.items()}
+    if vectors.keys() == failed.keys():
+        def restore_vectors(reply):
+            edits = reply.get("vectors") if isinstance(reply, dict) else None
+            if (not isinstance(edits, dict) or set(reply) != {"vectors"} or edits.keys() != vectors.keys()
+                    or any(not isinstance(edits[k], dict) or edits[k].keys() != fields.keys()
+                           for k, fields in vectors.items())):
+                raise ValueError("Return only the requested vectors with the same finish IDs and field names.")
+            result = dict(palette)
+            for key, changes in edits.items():
+                entry = list(palette[key])
+                entry[3] = {**entry[3], **changes}
+                result[key] = entry
+            return verify({**raw, "palette": result})
+
+        return Repair(str(error), 'Correct only these arrays. Other parameters and layout are retained. '
+                      'Return {"vectors":{"finish_id":{"field":[numbers]}}}. '
+                      + VECTOR_FORMAT + "\n" + compact(vectors), restore_vectors)
+
     def restore(reply):
         edits = reply.get("palette") if isinstance(reply, dict) else None
         if not isinstance(edits, dict) or set(reply) != {"palette"} or edits.keys() != failed.keys():
@@ -293,7 +319,7 @@ def _repair_palette(raw, verify, error):
     return Repair(str(error), 'Correct only the reported palette entries, retaining IDs and other values. '
                   'Return {"palette":{"finish_id":[sRGB,roughness01,metallic01,surface?,emission?,opacity01?,'
                   'variation?,flags?]}}. The original layout and other finishes are retained. '
-                  + LAYER_FORMAT + "\n" + compact(failed), restore)
+                  + VECTOR_FORMAT + " " + LAYER_FORMAT + "\n" + compact(failed), restore)
 
 
 def repair_rows(raw, verify, error):
@@ -630,9 +656,23 @@ def group_children(state, members: list[ChildSpec]) -> list[ChildSpec]:
     from . import shared_finishes
 
     spec = state["modulePlan"]
+    proposals = state.get("assemblyPatches") or {}
     groups: dict[str, dict] = {}
     for job in members:
         row = job["input"]
+        if job["key"] in proposals:
+            # Only this member sees its own edit. The history and unrelated proposals
+            # are never included in the child state or a later design conversation.
+            row = {**row, "assemblyPatch": proposals[job["key"]]}
+        elif row.get("assemblyRevision") and (state.get("workQueue") or {}).get(job["key"], {}).get("fromComparison"):
+            request = state["workQueue"][job["key"]]
+            report = (row.get("previous") or {}).get("viewReview") or {}
+            if (request["fromComparison"] == report.get("comparisonSha256")
+                    and request.get("stage") == row.get("start") and request.get("request") == row.get("request")
+                    and (report.get("shapePatch") or report.get("palettePatch"))):
+                # A camera correction can follow an assembly round. Keep the round for
+                # attempt accounting and distinguish the new instruction by its proof.
+                row = {**row, "fromComparison": request["fromComparison"]}
         gid = row["component"]["assembly"]
         if gid not in spec["titles"]:
             raise ValueError(f"undeclared module {gid}")

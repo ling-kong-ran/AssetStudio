@@ -348,13 +348,13 @@ def bound_finishes(state):
             if (part := built.get(cid)) and (part.get("backend") == "procedural" or part.get("constructionPath"))}
 
 
-def local_finishes(state, owners, chosen, changes):
+def local_finishes(state, owners, chosen, changes, *, independent=False):
     """Split an explicit subset of a finish's owners. Whole-group edits retain their original ID."""
     bindings, paint = {}, {}
     palette = state["modulePlan"]["palette"]
     for old, entry in changes.items():
         key = old
-        if any(old in used for cid, used in owners.items() if cid not in chosen):
+        if independent or any(old in used for cid, used in owners.items() if cid not in chosen):
             seed = json.dumps([old, sorted(chosen), entry, int(state.get("reviewRound") or 0) + 1],
                               sort_keys=True, allow_nan=False, ensure_ascii=False)
             key = "local_" + hashlib.sha256(seed.encode()).hexdigest()[:32]
