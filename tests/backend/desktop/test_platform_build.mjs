@@ -4,6 +4,37 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { PLATFORMS, hostPlatform, cacheDir } = require("../../../build/platform.cjs");
 const { CORE_EXE, createGateway } = require("../../../desktop/service.cjs");
+const builder = require("../../../build/electron-builder.cjs");
+const manifest = require("../../../package.json");
+
+// Vite has already bundled these renderer packages. Only desktop runtime modules need a second copy.
+assert.deepEqual(builder.electronLanguages, require("../../../desktop/i18n.cjs").LOCALES);
+assert.ok(manifest.dependencies["electron-updater"]);
+for (const name of ["@types/qrcode", "lucide-react", "qrcode", "react", "react-dom", "three"]) {
+  assert.ok(manifest.devDependencies[name]);
+  assert.equal(manifest.dependencies[name], undefined);
+}
+
+// Full and Lite must not overwrite each other's installers or update metadata.
+const previousEdition = process.env.ASSET_STUDIO_LITE;
+try {
+  const config = require.resolve("../../../build/electron-builder.cjs");
+  function edition(value) {
+    process.env.ASSET_STUDIO_LITE = value;
+    delete require.cache[config];
+    return require(config);
+  }
+  const full = edition("0"), lite = edition("1");
+  assert.notEqual(full.artifactName, lite.artifactName);
+  assert.notEqual(full.nsis.artifactName, lite.nsis.artifactName);
+  assert.equal(full.publish.channel, undefined);
+  assert.equal(lite.publish.channel, "lite");
+  assert.equal(full.appId, lite.appId);
+  delete require.cache[config];
+} finally {
+  if (previousEdition === undefined) delete process.env.ASSET_STUDIO_LITE;
+  else process.env.ASSET_STUDIO_LITE = previousEdition;
+}
 
 // The frozen backend name must be identical for the build script and the desktop launcher.
 assert.equal(CORE_EXE, hostPlatform().exe);

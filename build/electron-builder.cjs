@@ -1,7 +1,10 @@
 const path = require("node:path");
 const { cacheDir } = require("./platform.cjs");
+const { LOCALES } = require("../desktop/i18n.cjs");
 const root = path.resolve(__dirname, "..");
 const cache = cacheDir(root);
+const lite = process.env.ASSET_STUDIO_LITE === "1";
+const prefix = lite ? "AssetStudio-Lite" : "AssetStudio";
 const test = process.env.ASSET_STUDIO_TEST_INSTALLER === "1";
 const shouldSign = Boolean(
   process.env.CSC_LINK || process.env.WIN_CSC_LINK || process.env.ASSET_STUDIO_PUBLISHER,
@@ -26,7 +29,7 @@ module.exports = {
     homepage: process.env.ASSET_STUDIO_HOMEPAGE || "https://github.com/ling-kong-ran/AssetStudio",
     desktopName: "AssetStudio.desktop",
   },
-  artifactName: "AssetStudio-${version}-${arch}.${ext}",
+  artifactName: prefix + "-${version}-${arch}.${ext}",
   directories: {
     output: process.env.ASSET_STUDIO_BUILD_OUTPUT || path.join(root, "release"),
     buildResources: "build",
@@ -39,6 +42,8 @@ module.exports = {
     { from: path.join(root, "THIRD_PARTY_NOTICES.md"), to: "THIRD_PARTY_NOTICES.md" },
   ],
   electronDist: path.join(root, "node_modules", "electron", "dist"),
+  // Only the shell follows the desktop language list. Flow still gets the full Chromium distribution.
+  electronLanguages: LOCALES,
   npmRebuild: false,
   compression: "normal",
   win: {
@@ -86,7 +91,7 @@ module.exports = {
   },
   nsis: test
     ? {
-        artifactName: "AssetStudio-${version}-${arch}-Setup.${ext}",
+        artifactName: prefix + "-${version}-${arch}-Setup.${ext}",
         oneClick: true,
         perMachine: false,
         createDesktopShortcut: false,
@@ -97,7 +102,7 @@ module.exports = {
         uninstallerIcon: "build/icon.ico",
       }
     : {
-        artifactName: "AssetStudio-${version}-${arch}-Setup.${ext}",
+        artifactName: prefix + "-${version}-${arch}-Setup.${ext}",
         oneClick: false,
         perMachine: false,
         allowToChangeInstallationDirectory: true,
@@ -132,6 +137,7 @@ module.exports = {
       },
   publish: {
     provider: "generic",
+    ...(lite ? { channel: "lite" } : {}),
     url: process.env.ASSET_STUDIO_RELEASE_FEED_URL || defaultFeedUrl,
   },
 };

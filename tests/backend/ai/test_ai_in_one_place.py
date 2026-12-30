@@ -35,6 +35,7 @@ STAYS = {
     ("engine_place", "core_daemon.run_program"): "Unity, Godot and Unreal in the background",
     ("headless", "core_daemon.run_program"): "Node builds the pages that draw",
     ("headless", "playwright"): "the browser that draws effects, interfaces, scenes and models",
+    ("installed_browser", "core_daemon.run_program"): "the Lite edition installs the browser pinned by its packaged Playwright driver",
     ("installed_browser", "playwright"): "resolve the matching standalone Chromium executable from the installed driver",
     ("ui_design/look", "playwright"): "says why an interface was not drawn",
     ("publish", "subprocess"): "opens the editor the person works in",

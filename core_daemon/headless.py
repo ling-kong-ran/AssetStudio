@@ -134,7 +134,7 @@ class _Worker(threading.Thread):
     def run(self):
         while True:
             try:
-                future, scope, operation = self.jobs.get(timeout=self.owner.rest)
+                future, scope, operation = self.jobs.get(timeout=const("wait.rendererIdle") if self.owner.rest is None else self.owner.rest)
             except queue.Empty:
                 if not self.owner.turn.acquire(blocking=False):
                     continue
@@ -216,6 +216,10 @@ class _Worker(threading.Thread):
         finally:
             force.cancel()
 
+    def release_page(self, closed):
+        if self.page is closed:
+            self.page = None
+
     def _page_crashed(self, _page):
         self.died = True
 
@@ -253,7 +257,7 @@ class Browser:
 
     `turn` is held from the first call of a piece of work to the last. No Playwright object leaves the thread of its `_Worker`."""
 
-    def __init__(self, name: str, *, launching: dict[str, Any] | None = None, rest: float = 160):
+    def __init__(self, name: str, *, launching: dict[str, Any] | None = None, rest: float | None = None):
         self.name, self.launching, self.rest = name, launching or {"headless": True}, rest
         self.turn = threading.BoundedSemaphore(1)
         self.worker: _Worker | None = None
@@ -264,6 +268,8 @@ class Browser:
         `call`."""
         worker = _here()
         worker.page = worker.open(answer, script)
+        # A closed page can still retain its routes and the source buffers they serve.
+        worker.page.once("close", lambda closed: worker.release_page(closed))
         worker.next_answer()
         return worker.page
 
@@ -279,6 +285,8 @@ class Browser:
         hold for `evaluate`. So a stop of the run this is called for, and the end of the time, end the process of the browser:
         `Cancelled`, or TimeoutError. Playwright does not always notice that, nor that a browser crashed: when it opens a page it waits
         for ever. Then its driver is ended as well, and its thread closes what is left."""
+        if page is None:
+            installed_browser.prepare_renderer()
         worker = self.worker
         if page is not None and (worker is None or worker.page is not page):
             raise Crashed(tr("浏览器意外退出"))

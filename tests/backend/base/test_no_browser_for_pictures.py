@@ -53,3 +53,39 @@ def test_pictures_use_only_the_pinned_chromium_and_refuse_edge(monkeypatch, tmp_
         monkeypatch.setenv("ASSET_STUDIO_BROWSER", str(path))
         with pytest.raises(installed_browser.BrowserMissing, match="不使用 Edge"):
             headless.which(driver)
+
+
+def test_lite_verifies_before_reuse_and_never_installs_in_full_build(tmp_path, monkeypatch):
+    import hashlib
+    from concurrent.futures import ThreadPoolExecutor
+
+    raw = b"checked component"
+    spec = {"revision": "chromium-1", "executable": "bin/chrome", "size": len(raw),
+            "files": {"bin/chrome": hashlib.sha256(raw).hexdigest()}}
+    monkeypatch.delenv("ASSET_STUDIO_BROWSER", raising=False)
+    monkeypatch.setattr(installed_browser, "_cache_home", lambda: tmp_path)
+    monkeypatch.setattr(installed_browser, "_ready", None)
+    monkeypatch.setattr(installed_browser, "lite_spec", lambda: None)
+    calls = []
+
+    def download(where, _spec, seconds):
+        calls.append(where)
+        dest = where / spec["revision"] / spec["executable"]
+        dest.parent.mkdir(parents=True)
+        dest.write_bytes(b"broken" if len(calls) == 1 else raw)
+
+    monkeypatch.setattr(installed_browser, "_download", download)
+    assert installed_browser.prepare_renderer() is None and not calls
+    monkeypatch.setattr(installed_browser, "lite_spec", lambda: spec)
+    with pytest.raises(installed_browser.BrowserMissing, match="校验失败"):
+        installed_browser.prepare_renderer()
+    assert not (tmp_path / "AssetStudio" / "Chromium" / spec["revision"]).exists()
+    with ThreadPoolExecutor(4) as pool:
+        programs = list(pool.map(lambda _: installed_browser.chromium(), range(4)))
+    assert len(calls) == 2 and len(set(programs)) == 1 and programs[0].read_bytes() == raw
+    monkeypatch.setattr(installed_browser, "_ready", None)
+    assert installed_browser.chromium() == programs[0] and len(calls) == 2
+    monkeypatch.setattr(installed_browser, "_ready", None)
+    programs[0].write_bytes(b"tampered")
+    with pytest.raises(installed_browser.BrowserMissing, match="校验失败"):
+        installed_browser.chromium()

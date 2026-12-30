@@ -262,6 +262,12 @@ def _packed_assets(root: Path) -> dict[str, str]:
     return packed
 
 
+def test_frozen_workflow_modules_follow_platform_support():
+    required = script_check.FREE | script_check.GUARDED | script_check.ALSO["python"]
+    assert script_check.python_script_modules("win32") == required - {"pty"}
+    assert script_check.python_script_modules("linux") == script_check.python_script_modules("darwin") == required
+
+
 def test_the_installer_packs_the_modules_that_only_compiled_ones_load_and_its_self_test_uses_them(monkeypatch):
     pytest.importorskip("embreex")
     tree = ast.parse((ROOT / "build" / "core.spec").read_text(encoding="utf-8"))
@@ -274,7 +280,7 @@ def test_the_installer_packs_the_modules_that_only_compiled_ones_load_and_its_se
         places = importlib.util.find_spec(package).submodule_search_locations or []
         return [package, *(f"{package}.{found.name}" for found in pkgutil.iter_modules(places))]
 
-    names = {"collect_submodules": modules, "sys": sys, "importlib": importlib, **{name: getattr(script_check, name) for name in ("FREE", "GUARDED", "ALSO")}}
+    names = {"collect_submodules": modules, "sys": sys, "python_script_modules": script_check.python_script_modules}
     for name, line in (("script_modules", scripts), ("packed", hidden)):
         names[name] = eval(compile(ast.Expression(line), "core.spec", "eval"), names)  # noqa: S307 - the build's own lines
     packed = names["packed"]

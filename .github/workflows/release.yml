@@ -14,18 +14,20 @@ env:
 
 jobs:
   package:
-    name: Package (${{ matrix.name }})
-    runs-on: ${{ matrix.os }}
+    name: Package (${{ matrix.host.name }}-${{ matrix.edition }})
+    runs-on: ${{ matrix.host.os }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        include:
+        edition: [full, lite]
+        host:
           - { name: windows-x64, os: windows-latest }
           - { name: macos-arm64, os: macos-latest }
           - { name: macos-x64, os: macos-15-intel }
           - { name: linux-x64, os: ubuntu-latest }
     env:
+      ASSET_STUDIO_LITE: ${{ matrix.edition == 'lite' && '1' || '0' }}
       # Auto-update HTTPS feed baked into update-channel.json inside every installer.
       # Defaults to GitHub Releases latest/download; override with vars.ASSET_STUDIO_RELEASE_FEED_URL for a custom mirror/CDN.
       ASSET_STUDIO_RELEASE_FEED_URL: ${{ vars.ASSET_STUDIO_RELEASE_FEED_URL || format('https://github.com/{0}/releases/latest/download', github.repository) }}
@@ -39,9 +41,9 @@ jobs:
       WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
       WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
       ASSET_STUDIO_PUBLISHER: ${{ secrets.ASSET_STUDIO_PUBLISHER }}
-      CSC_LINK: ${{ startsWith(matrix.os, 'macos') && secrets.MAC_CSC_LINK || '' }}
-      CSC_KEY_PASSWORD: ${{ startsWith(matrix.os, 'macos') && secrets.MAC_CSC_KEY_PASSWORD || '' }}
-      CSC_IDENTITY_AUTO_DISCOVERY: ${{ startsWith(matrix.os, 'macos') && secrets.MAC_CSC_LINK != '' && 'true' || 'false' }}
+      CSC_LINK: ${{ startsWith(matrix.host.os, 'macos') && secrets.MAC_CSC_LINK || '' }}
+      CSC_KEY_PASSWORD: ${{ startsWith(matrix.host.os, 'macos') && secrets.MAC_CSC_KEY_PASSWORD || '' }}
+      CSC_IDENTITY_AUTO_DISCOVERY: ${{ startsWith(matrix.host.os, 'macos') && secrets.MAC_CSC_LINK != '' && 'true' || 'false' }}
       APPLE_ID: ${{ secrets.APPLE_ID }}
       APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -100,8 +102,9 @@ jobs:
       - name: Upload installers
         uses: actions/upload-artifact@v4
         with:
-          name: assetstudio-${{ matrix.name }}
+          name: assetstudio-${{ matrix.host.name }}-${{ matrix.edition }}
           if-no-files-found: error
+          compression-level: 0
           retention-days: 14
           path: |
             release/*.exe
@@ -114,6 +117,7 @@ jobs:
             release/*.AppImage.blockmap
             release/*.deb
             release/latest*.yml
+            release/lite*.yml
 
   publish:
     name: Publish GitHub Release
@@ -143,11 +147,14 @@ jobs:
       - name: Collect release files and checksums
         run: |
           mkdir -p dist-release
-          find artifacts -type f ! -name 'latest-mac.yml' -exec cp {} dist-release/ \;
-          mapfile -t feeds < <(find artifacts -type f -name 'latest-mac.yml' | sort)
-          if [ "${#feeds[@]}" -gt 0 ]; then
-            node build/merge-update-feeds.mjs dist-release/latest-mac.yml "${feeds[@]}"
-          fi
+          find artifacts -type f ! -name 'latest-mac.yml' ! -name 'lite-mac.yml' -exec cp {} dist-release/ \;
+          for channel in latest lite; do
+            mapfile -t feeds < <(find artifacts -type f -name "$channel-mac.yml" | sort)
+            test "${#feeds[@]}" -eq 2
+            node build/merge-update-feeds.mjs "dist-release/$channel-mac.yml" "${feeds[@]}"
+            test -s "dist-release/$channel.yml"
+            test -s "dist-release/$channel-linux.yml"
+          done
           (cd dist-release && sha256sum * > SHA256SUMS.txt)
           ls -lh dist-release
 

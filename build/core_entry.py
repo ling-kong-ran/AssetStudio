@@ -1,5 +1,6 @@
 """Frozen entry point for the local HTTP service and stdio MCP server."""
 import json
+import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -18,10 +19,9 @@ def check_rays():
 
 def check_package_scripts():
     """A script of a workflow package runs in this program itself, with every module it may import."""
-    from importlib.util import find_spec
     from core_daemon import package_script, script_check
 
-    names = sorted(name for name in script_check.FREE | script_check.GUARDED | script_check.ALSO["python"] if find_spec(name))
+    names = sorted(script_check.python_script_modules(sys.platform))
     with TemporaryDirectory(prefix="assetstudio-self-test-") as tmp:
         script = Path(tmp, "probe.py")
         script.write_text("import importlib\nfrom PIL import Image, ImageFilter\nfrom scipy import ndimage, optimize, stats\n\n\n"
@@ -134,7 +134,12 @@ def check_studio_runtime():
     if getattr(sys, "frozen", False):
         with sync_playwright() as driver:
             renderer = Path(driver.chromium.executable_path).resolve()
-            if not renderer.is_file() or not renderer.is_relative_to(Path(sys._MEIPASS).resolve()):
+            from core_daemon import installed_browser
+            if spec := installed_browser.lite_spec():
+                expected = Path(sys._MEIPASS, "playwright/driver/package/.local-browsers", spec["revision"], spec["executable"])
+                if expected.resolve() != renderer or renderer.exists() or spec["executable"] not in spec["files"]:
+                    raise RuntimeError("Invalid on-demand Chromium package")
+            elif not renderer.is_file() or not renderer.is_relative_to(Path(sys._MEIPASS).resolve()):
                 raise RuntimeError(f"Missing packaged Chromium: {renderer}")
         for page in headless.PAGES:
             bundle = headless.script(page)
@@ -151,9 +156,15 @@ def smoke_test():
     from mcp.server.fastmcp import FastMCP
     from core_daemon.publish import bridge_scripts
 
+    blank = np.zeros((96, 96, 3), dtype=np.uint8)
     with mp.solutions.pose.Pose(static_image_mode=True, model_complexity=1,
                                 enable_segmentation=False) as pose:
-        result = pose.process(np.zeros((96, 96, 3), dtype=np.uint8))
+        result = pose.process(blank)
+    # Load the same face graphs as face_retopo, from the packaged model files.
+    with mp.solutions.face_mesh.FaceMesh(static_image_mode=True, refine_landmarks=True) as mesh:
+        mesh.process(blank)
+    with mp.solutions.face_detection.FaceDetection() as detector:
+        detector.process(blank)
     required = ["blender/import_glb.py", "godot/import_model.gd", "unity/AssetStudioBridge.cs",
                 "blender_deliver.py", "blender_session_runner.py", "ui/godot/studio_screen.gd", "ui/unity/StudioScreen.cs", "scene/godot/studio_scene.gd",
                 "mannequins/male_mannequin.glb", "mannequins/female_mannequin.glb", "mannequins/demo_walk_cycle.glb"]
@@ -183,6 +194,8 @@ def smoke_test():
 
 
 if __name__ == "__main__":
+    if getattr(sys, "frozen", False):
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = "0"
     if sys.argv[1:] == ["--self-test"]:
         smoke_test()
     else:

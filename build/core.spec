@@ -52,10 +52,13 @@ datas = [
 ]
 # What a script of a workflow package may import. It comes with the package, so the analysis never sees one.
 sys.path.insert(0, str(root))
-from core_daemon.script_check import ALSO, FREE, GUARDED
-script_modules = [name for top in sorted(FREE | GUARDED | ALSO["python"]) if importlib.util.find_spec(top) for name in (
+from core_daemon.script_check import python_script_modules
+script_modules = [name for top in sorted(python_script_modules(sys.platform)) for name in (
     collect_submodules(top, filter=lambda one: ".tests" not in one, on_error="ignore") or [top])]
-datas += collect_data_files("mediapipe", includes=["modules/**", "tasks/**"], excludes=["**/testdata/**", "**/*test*"])
+# Runtime graphs used by motion_mocap and face_retopo. Collect their model files, including
+# the detectors and face refinement data, without unrelated solution weights or sample data.
+graphs = ("pose_detection", "pose_landmark", "face_detection", "face_geometry", "face_landmark", "iris_landmark")
+datas += collect_data_files("mediapipe", includes=[f"modules/{graph}/**" for graph in graphs])
 datas += collect_data_files("_soundfile_data", includes=["COPYING"])
 datas += collect_data_files("playwright")
 # Only the matching Chromium distribution, without Playwright's .links (absolute paths
@@ -65,7 +68,24 @@ browser_cache = Path(os.environ["PLAYWRIGHT_BROWSERS_PATH"]).resolve()
 with sync_playwright() as driver:
     chrome = Path(driver.chromium.executable_path).resolve(strict=True)
 revision = chrome.relative_to(browser_cache).parts[0]
-datas.append((str(browser_cache / revision), "playwright/driver/package/.local-browsers/" + revision))
+if os.environ.get("ASSET_STUDIO_LITE") == "1":
+    import hashlib
+    import json
+    # Pin every shipped file to the clean upstream distribution before the freezer processes binaries.
+    source = browser_cache / revision
+    manifest = browser_cache.parent / "chromium-lite.json"
+    files = {}
+    size = 0
+    for file in sorted(source.rglob("*")):
+        if file.is_file() and file.suffix != ".log" and file.name not in {"DEPENDENCIES_VALIDATED", "INSTALLATION_COMPLETE"}:
+            with file.open("rb") as data:
+                files[file.relative_to(source).as_posix()] = hashlib.file_digest(data, "sha256").hexdigest()
+            size += file.stat().st_size
+    manifest.write_text(json.dumps({"revision": revision, "executable": chrome.relative_to(source).as_posix(),
+                                    "files": files, "size": size}), encoding="utf-8")
+    datas.append((str(manifest), "."))
+else:
+    datas.append((str(browser_cache / revision), "playwright/driver/package/.local-browsers/" + revision))
 for package in ("mcp", "uvicorn", "fastapi", "pydantic", "mediapipe", "soundfile", "playwright",
                 "langgraph", "langgraph-checkpoint", "langgraph-checkpoint-sqlite", "langchain-core", "langsmith"):
     datas += copy_metadata(package)

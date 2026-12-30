@@ -195,7 +195,10 @@ function createUpdates({ app, onChange, configDir } = {}) {
   }
 
   const applyFeed = (url) => {
-    if (supported && updater && url) updater.setFeedURL({ provider: 'generic', url });
+    if (supported && updater && url) {
+      const lite = process.resourcesPath && fs.existsSync(path.join(process.resourcesPath, 'core', '_internal', 'chromium-lite.json'));
+      updater.setFeedURL({ provider: 'generic', url, ...(lite ? { channel: 'lite' } : {}) });
+    }
   };
 
   const handlers = {

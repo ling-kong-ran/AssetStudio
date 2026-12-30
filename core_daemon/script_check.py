@@ -265,6 +265,13 @@ EVALUATES = frozenset({"eval", "exec", "compile", "__import__"})
 ARGUMENTS = ("values", "files", "out")
 
 
+def python_script_modules(platform: str) -> frozenset[str]:
+    """Modules the frozen interpreter must provide. Package declarations themselves are portable."""
+    modules = FREE | GUARDED | ALSO["python"]
+    # Windows ships pty.py but not its Unix-only native dependency termios.
+    return modules - {"pty"} if platform == "win32" else modules
+
+
 @dataclass(frozen=True)
 class Source:
     """What the text of a script says of itself."""

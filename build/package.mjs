@@ -145,6 +145,7 @@ export function packageApp(version, outDir, testBuild = false) {
   );
   const env = buildEnv({
     ASSET_STUDIO_BUILD_VERSION: version,
+    ASSET_STUDIO_LITE: existsSync(path.join(path.dirname(core), "_internal", "chromium-lite.json")) ? "1" : "0",
     ASSET_STUDIO_BUILD_OUTPUT: outDir,
     ASSET_STUDIO_TEST_INSTALLER: testBuild ? "1" : "0",
     ASSET_STUDIO_RELEASE_FEED_URL: channel,
