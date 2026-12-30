@@ -41,6 +41,10 @@ class Cloud:
 @pytest.fixture
 def cloud(tmp_path: Path, monkeypatch) -> Cloud:
     """The store of an account that is signed in."""
+    # Model counts in this fixture refer to the synthetic catalogue. Keep other bundled families
+    # available for the entitlement checks below. Offline model imports have their own tests.
+    shipped = preset_store.bundled
+    monkeypatch.setattr(preset_store, "bundled", lambda family: {} if family == "model" else shipped(family))
     made = Cloud()
     preset_store.configure(store=Store(tmp_path / "data"), root=None, client=made, cache_limit=None, pinned=True)
     monkeypatch.setattr(preset_store, "_token", lambda: "t")

@@ -92,11 +92,12 @@ def test_signed_out_and_offline_they_list_preview_and_join_the_library(signed_ou
 
 
 def test_everything_else_still_needs_an_account(signed_out: Store) -> None:
-    for use in (preset_store.get, preset_store.open, preset_store.check):
-        with pytest.raises(Problem) as err:
-            use("motion.not_in_the_app")
-        assert err.value.code == "AUTH_REQUIRED"
-    assert preset_store.catalog("model") == []
+    for family in ("motion", "model"):
+        for use in (preset_store.get, preset_store.open, preset_store.check):
+            with pytest.raises(Problem) as err:
+                use(f"{family}.not_in_the_app")
+            assert err.value.code == "AUTH_REQUIRED"
+        assert preset_store.catalog(family) == list(preset_store.bundled(family).values())
 
 
 def test_the_cloud_adds_its_motions_but_not_a_second_copy_of_a_bundled_one(signed_out: Store, monkeypatch) -> None:
