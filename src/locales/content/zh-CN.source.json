@@ -154,6 +154,11 @@
       "core_daemon/data/const.json limits.name"
     ]
   },
+  "下载可能因网络中断而停止响应，下载和校验不计入画面渲染限时": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
   "下载的素材": {
     "sources": [
       "core_daemon/data/const.json limits.name"
@@ -355,6 +360,11 @@
     ]
   },
   "同时连着的外部 Agent": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "后台渲染完成后保留浏览器": {
     "sources": [
       "core_daemon/data/const.json limits.name"
     ]
@@ -1014,6 +1024,11 @@
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.group"
     ]
   },
+  "轻量版首次下载独立 Chromium": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
   "载具": {
     "sources": [
       "core_daemon/data/game_budgets.json categories.label"
@@ -1022,6 +1037,11 @@
   "连接本机运行的离线模型，点击一键获取可自动扫描已拉取的本地模型": {
     "sources": [
       "core_daemon/ai/channels.DEFAULT_CHANNELS.hint"
+    ]
+  },
+  "连续出图复用进程，空闲后释放浏览器和显存": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
     ]
   },
   "逐帧比较特效和参考视频": {

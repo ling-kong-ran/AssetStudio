@@ -13265,6 +13265,15 @@
       "core_daemon/local_reconstruction.py"
     ]
   },
+  "无法安装独立 Chromium：{reason}": {
+    "text": "无法安装独立 Chromium：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/installed_browser.py"
+    ]
+  },
   "无法完整读取批注对应的画面，请重新渲染": {
     "text": "无法完整读取批注对应的画面，请重新渲染",
     "files": [
@@ -17199,6 +17208,30 @@
     "text": "状态里的缩放和移动",
     "files": [
       "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
+  "独立 Chromium 已通过校验，可以离线渲染。": {
+    "text": "独立 Chromium 已通过校验，可以离线渲染。",
+    "files": [
+      "core_daemon/installed_browser.py"
+    ]
+  },
+  "独立 Chromium 文件校验失败，请检查缓存目录 {folder}": {
+    "text": "独立 Chromium 文件校验失败，请检查缓存目录 {folder}",
+    "params": [
+      "folder"
+    ],
+    "files": [
+      "core_daemon/installed_browser.py"
+    ]
+  },
+  "独立 Chromium 文件缺失，请检查缓存目录 {folder}": {
+    "text": "独立 Chromium 文件缺失，请检查缓存目录 {folder}",
+    "params": [
+      "folder"
+    ],
+    "files": [
+      "core_daemon/installed_browser.py"
     ]
   },
   "独立 UV 的烘焙结果只能用于原表面": {
@@ -22050,6 +22083,27 @@
     ],
     "files": [
       "core_daemon/motion_mocap.py"
+    ]
+  },
+  "轻量版下载独立 Chromium 失败（退出码 {code}）。请检查网络后重试，或使用完整版。": {
+    "text": "轻量版下载独立 Chromium 失败（退出码 {code}）。请检查网络后重试，或使用完整版。",
+    "params": [
+      "code"
+    ],
+    "files": [
+      "core_daemon/installed_browser.py"
+    ]
+  },
+  "轻量版正在下载独立 Chromium，校验后会复用。": {
+    "text": "轻量版正在下载独立 Chromium，校验后会复用。",
+    "files": [
+      "core_daemon/installed_browser.py"
+    ]
+  },
+  "轻量版渲染组件清单不完整，请修复安装。": {
+    "text": "轻量版渲染组件清单不完整，请修复安装。",
+    "files": [
+      "core_daemon/installed_browser.py"
     ]
   },
   "输入存在零面积三角形，请先修复源网格": {
