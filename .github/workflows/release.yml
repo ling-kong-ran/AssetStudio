@@ -10,6 +10,10 @@ on:
         description: "Rebuild macOS installers from the current version tag using the corrected packaging spec"
         type: boolean
         default: false
+      publish_macos_from:
+        description: "Complete an existing release with all four macOS artifacts from a successful manual repack run ID"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -19,6 +23,7 @@ env:
 
 jobs:
   package:
+    if: ${{ !inputs.publish_macos_from }}
     name: Package (${{ matrix.host.name }}-${{ matrix.edition }})
     runs-on: ${{ matrix.host.os }}
     timeout-minutes: 90
@@ -140,9 +145,12 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs: package
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      ${{ !cancelled() && ((startsWith(github.ref, 'refs/tags/v') && needs.package.result == 'success') ||
+      (inputs.publish_macos_from && !inputs.repack_macos && github.ref == 'refs/heads/main')) }}
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v4
@@ -159,8 +167,36 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
       - uses: actions/download-artifact@v4
+        if: ${{ !inputs.publish_macos_from }}
         with:
           path: artifacts
+
+      - name: Collect verified macOS rebuilds for an existing release
+        if: inputs.publish_macos_from
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPACK: ${{ inputs.publish_macos_from }}
+        run: |
+          set -euo pipefail
+          [[ "$REPACK" =~ ^[0-9]+$ ]]
+          tag="v$(node -p "require('./package.json').version")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REPACK" |
+            jq -e --arg repo "$GITHUB_REPOSITORY" '
+              .head_repository.full_name == $repo and .path == ".github/workflows/release.yml" and
+              .event == "workflow_dispatch" and .head_branch == "main" and .conclusion == "success"'
+          gh release view "$tag" --json assets --jq '.assets[] | select(.state == "uploaded") | [.name, .digest] | @tsv' > published.tsv
+          for channel in latest lite; do
+            for suffix in "" "-linux"; do
+              cut -f1 published.tsv | grep -Fxq "$channel$suffix.yml"
+            done
+          done
+          for arch in arm64 x64; do
+            for edition in full lite; do
+              name="assetstudio-macos-$arch-$edition"
+              gh run download "$REPACK" -n "$name" -D "artifacts/$name"
+            done
+          done
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
 
       - name: Collect release files and checksums
         run: |
@@ -170,16 +206,44 @@ jobs:
             mapfile -t feeds < <(find artifacts -type f -name "$channel-mac.yml" | sort)
             test "${#feeds[@]}" -eq 2
             node build/merge-update-feeds.mjs "dist-release/$channel-mac.yml" "${feeds[@]}"
-            test -s "dist-release/$channel.yml"
-            test -s "dist-release/$channel-linux.yml"
+            if [[ -z "${RELEASE_TAG:-}" ]]; then
+              test -s "dist-release/$channel.yml"
+              test -s "dist-release/$channel-linux.yml"
+            fi
           done
+          node build/check-release.mjs dist-release
           (cd dist-release && sha256sum * > SHA256SUMS.txt)
+          if [[ -n "${RELEASE_TAG:-}" ]]; then
+            while IFS=$'\t' read -r name digest; do
+              [[ "$name" == SHA256SUMS.txt ]] && continue
+              [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ && "$name" != */* ]]
+              if [[ -f "dist-release/$name" ]]; then
+                echo "${digest#sha256:}  dist-release/$name" | sha256sum -c -
+              else
+                printf '%s  %s\n' "${digest#sha256:}" "$name" >> dist-release/SHA256SUMS.txt
+              fi
+            done < published.tsv
+          fi
           ls -lh dist-release
 
       - name: Create or update the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [[ -n "${RELEASE_TAG:-}" ]]; then
+            pending=()
+            for file in dist-release/*; do
+              [[ "$file" == */SHA256SUMS.txt ]] && continue
+              if ! cut -f1 published.tsv | grep -Fxq "$(basename "$file")"; then
+                pending+=("$file")
+              fi
+            done
+            if (( ${#pending[@]} )); then
+              gh release upload "$RELEASE_TAG" "${pending[@]}"
+            fi
+            gh release upload "$RELEASE_TAG" dist-release/SHA256SUMS.txt --clobber
+            exit 0
+          fi
           prerelease=()
           case "$GITHUB_REF_NAME" in *-*) prerelease=(--prerelease) ;; esac
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
