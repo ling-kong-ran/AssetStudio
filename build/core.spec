@@ -84,7 +84,7 @@ if os.environ.get("ASSET_STUDIO_LITE") == "1":
     manifest.write_text(json.dumps({"revision": revision, "executable": chrome.relative_to(source).as_posix(),
                                     "files": files, "size": size}), encoding="utf-8")
     datas.append((str(manifest), "."))
-else:
+elif sys.platform != "darwin":
     datas.append((str(browser_cache / revision), "playwright/driver/package/.local-browsers/" + revision))
 for package in ("mcp", "uvicorn", "fastapi", "pydantic", "mediapipe", "soundfile", "playwright",
                 "langgraph", "langgraph-checkpoint", "langgraph-checkpoint-sqlite", "langchain-core", "langsmith"):
@@ -100,3 +100,12 @@ a = Analysis(
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="assetstudio-core", console=True, upx=False)
 coll = COLLECT(exe, a.binaries, a.datas, name="assetstudio-core", upx=False)
+if sys.platform == "darwin" and os.environ.get("ASSET_STUDIO_LITE") != "1":
+    # Chromium is an already signed app bundle. PyInstaller processes Mach-O files in isolation,
+    # so its signing cache lacks the framework symlinks when codesign inspects the nested app.
+    import shutil
+    destination = Path(DISTPATH) / "assetstudio-core/_internal/playwright/driver/package/.local-browsers" / revision
+    shutil.copytree(browser_cache / revision, destination, symlinks=True)
+    copied = destination / chrome.relative_to(browser_cache / revision)
+    if not copied.is_file() or not os.access(copied, os.X_OK):
+        raise RuntimeError(f"Packaged Chromium is missing or not executable: {copied}")

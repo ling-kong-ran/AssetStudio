@@ -5,6 +5,11 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      repack_macos:
+        description: "Rebuild macOS installers from the current version tag using the corrected packaging spec"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,6 +31,7 @@ jobs:
           - { name: macos-arm64, os: macos-latest }
           - { name: macos-x64, os: macos-15-intel }
           - { name: linux-x64, os: ubuntu-latest }
+        exclude: ${{ fromJSON(inputs.repack_macos && '[{"host":{"name":"linux-x64","os":"ubuntu-latest"}},{"host":{"name":"windows-x64","os":"windows-latest"}}]' || '[]') }}
     env:
       ASSET_STUDIO_LITE: ${{ matrix.edition == 'lite' && '1' || '0' }}
       # Auto-update HTTPS feed baked into update-channel.json inside every installer.
@@ -49,6 +55,18 @@ jobs:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Keep the tagged application and apply only the macOS packaging fix
+        if: inputs.repack_macos
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v$(node -p "require('./package.json').version")"
+          git fetch --depth=1 origin "refs/tags/$tag"
+          git checkout --detach FETCH_HEAD
+          git restore --source="$GITHUB_SHA" -- build/core.spec
+          test "$tag" = "v$(node -p "require('./package.json').version")"
+          git status --short
 
       - uses: actions/setup-node@v4
         with:
