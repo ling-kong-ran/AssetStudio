@@ -1,0 +1,143 @@
+{
+  "slug": "ember_blade",
+  "family": "model",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "烬环巨剑",
+      "description": "双铜环围绕开裂的剑脊，熔痕沿刃口发光。16 个独立网格，含 2K PBR 贴图。",
+      "tags": [
+        "巨剑",
+        "金属",
+        "自发光"
+      ]
+    },
+    "zh-TW": {
+      "name": "燼環巨劍",
+      "description": "雙銅環環繞開裂的劍脊，熔痕沿刃口發光。16 個獨立網格，含 2K PBR 貼圖。",
+      "tags": [
+        "巨劍",
+        "金屬",
+        "自發光"
+      ]
+    },
+    "en": {
+      "name": "Emberring Greatsword",
+      "description": "Twin bronze rings frame a fractured blade with glowing seams. 16 separate meshes and 2K PBR maps.",
+      "tags": [
+        "Greatsword",
+        "Metal",
+        "Emissive"
+      ]
+    },
+    "ja": {
+      "name": "燼環の大剣",
+      "description": "砕けた刀身を囲む二つの青銅の輪と、刃に沿って輝く亀裂。16 個の独立メッシュと 2K PBR マップ。",
+      "tags": [
+        "大剣",
+        "金属",
+        "発光"
+      ]
+    },
+    "ko": {
+      "name": "잿불 고리 대검",
+      "description": "두 개의 청동 고리가 갈라진 검신을 감싸고 칼날을 따라 빛이 흐릅니다. 독립 메시 16개와 2K PBR 맵.",
+      "tags": [
+        "대검",
+        "금속",
+        "발광"
+      ]
+    },
+    "de": {
+      "name": "Glutring-Großschwert",
+      "description": "Zwei Bronzeringe umgeben die geborstene Klinge mit glühenden Rissen. 16 einzelne Meshes und 2K-PBR-Texturen.",
+      "tags": [
+        "Großschwert",
+        "Metall",
+        "Leuchtend"
+      ]
+    },
+    "fr": {
+      "name": "Espadon des braises",
+      "description": "Deux anneaux de bronze entourent la lame fissurée aux veines incandescentes. 16 maillages distincts et textures PBR 2K.",
+      "tags": [
+        "Espadon",
+        "Métal",
+        "Émissif"
+      ]
+    },
+    "es": {
+      "name": "Mandoble de brasas",
+      "description": "Dos aros de bronce enmarcan una hoja agrietada con vetas incandescentes. 16 mallas independientes y mapas PBR 2K.",
+      "tags": [
+        "Mandoble",
+        "Metal",
+        "Emisivo"
+      ]
+    },
+    "pt-BR": {
+      "name": "Montante das brasas",
+      "description": "Dois anéis de bronze cercam a lâmina partida com veios incandescentes. 16 malhas independentes e mapas PBR 2K.",
+      "tags": [
+        "Montante",
+        "Metal",
+        "Emissivo"
+      ]
+    },
+    "ru": {
+      "name": "Двуручник тлеющих колец",
+      "description": "Два бронзовых кольца обрамляют расколотый клинок со светящимися прожилками. 16 отдельных сеток и PBR-карты 2K.",
+      "tags": [
+        "Двуручник",
+        "Металл",
+        "Свечение"
+      ]
+    },
+    "it": {
+      "name": "Spadone delle braci",
+      "description": "Due anelli di bronzo incorniciano la lama incrinata con venature incandescenti. 16 mesh separate e mappe PBR 2K.",
+      "tags": [
+        "Spadone",
+        "Metallo",
+        "Emissione"
+      ]
+    },
+    "tr": {
+      "name": "Köz Halkalı Büyük Kılıç",
+      "description": "İki bronz halka, çatlakları kor gibi parlayan kılıcı çevreler. 16 ayrı ağ ve 2K PBR haritaları.",
+      "tags": [
+        "Büyük kılıç",
+        "Metal",
+        "Işıma"
+      ]
+    },
+    "pl": {
+      "name": "Wielki miecz żaru",
+      "description": "Dwa pierścienie z brązu otaczają pęknięte ostrze z żarzącymi się żyłkami. 16 osobnych siatek i mapy PBR 2K.",
+      "tags": [
+        "Wielki miecz",
+        "Metal",
+        "Emisja"
+      ]
+    }
+  },
+  "meta": {
+    "group": "武器类",
+    "storeCategory": "weapon_prop",
+    "credit": "AssetStudio",
+    "dimensions": [
+      0.564863,
+      0.59007,
+      2.139514
+    ],
+    "tags": [
+      "巨剑",
+      "金属",
+      "自发光"
+    ]
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

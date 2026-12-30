@@ -1,0 +1,107 @@
+{
+  "slug": "ember_court",
+  "family": "set",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "余烬之庭",
+      "description": "倾斜的暗色石柱围出一座圆庭，三道金色光环嵌在地面，点点余烬悬在雾中。",
+      "tags": [
+        "舞台"
+      ]
+    },
+    "zh-TW": {
+      "name": "餘燼之庭",
+      "description": "傾斜的深色石柱圍成一座圓庭，三道金色光環嵌在地面，點點餘燼懸在霧中。",
+      "tags": [
+        "舞臺"
+      ]
+    },
+    "en": {
+      "name": "Ember Court",
+      "description": "Dark pillars lean over three golden rings set into a circular court. Embers hang in the haze.",
+      "tags": [
+        "Stage"
+      ]
+    },
+    "ja": {
+      "name": "残り火の庭",
+      "description": "傾いた黒い石柱が囲む円庭。床には三重の金の光輪が刻まれ、霞の中に火の粉が浮かぶ。",
+      "tags": [
+        "舞台"
+      ]
+    },
+    "ko": {
+      "name": "잔불의 뜰",
+      "description": "검은 돌기둥이 비스듬히 둘러선 원형 뜰. 바닥에는 황금빛 고리 세 개가 새겨져 있고 안개 속에 불씨가 떠 있다.",
+      "tags": [
+        "무대"
+      ]
+    },
+    "de": {
+      "name": "Gluthof",
+      "description": "Dunkle Säulen neigen sich über drei goldene Ringe im Boden eines runden Hofs. Funken schweben im Dunst.",
+      "tags": [
+        "Bühne"
+      ]
+    },
+    "fr": {
+      "name": "Cour des braises",
+      "description": "Des piliers sombres penchent sur trois anneaux dorés incrustés dans le sol de la cour circulaire. Des braises flottent dans la brume.",
+      "tags": [
+        "Scène"
+      ]
+    },
+    "es": {
+      "name": "Patio de las brasas",
+      "description": "Pilares oscuros se inclinan sobre tres anillos dorados incrustados en el suelo de un patio circular. Flotan brasas en la neblina.",
+      "tags": [
+        "Escenario"
+      ]
+    },
+    "pt-BR": {
+      "name": "Pátio das brasas",
+      "description": "Pilares escuros se inclinam sobre três anéis dourados incrustados no piso de um pátio circular. Brasas pairam na névoa.",
+      "tags": [
+        "Palco"
+      ]
+    },
+    "ru": {
+      "name": "Двор тлеющих углей",
+      "description": "В центре круглого двора сияют три золотых кольца. Над ними нависают тёмные колонны, в дымке застыли искры.",
+      "tags": [
+        "Сцена"
+      ]
+    },
+    "it": {
+      "name": "Corte delle braci",
+      "description": "Pilastri scuri si inclinano verso tre anelli dorati incastonati nel pavimento di una corte circolare. Nella foschia si scorgono braci sospese.",
+      "tags": [
+        "Palco"
+      ]
+    },
+    "tr": {
+      "name": "Köz Avlusu",
+      "description": "Koyu renkli sütunlar, dairesel avlunun zeminine işlenmiş üç altın halkanın üzerine eğiliyor. Pusun içinde közler asılı duruyor.",
+      "tags": [
+        "Sahne"
+      ]
+    },
+    "pl": {
+      "name": "Dziedziniec żaru",
+      "description": "Ciemne filary pochylają się nad trzema złotymi pierścieniami w posadzce okrągłego dziedzińca. We mgle wiszą iskry.",
+      "tags": [
+        "Scena"
+      ]
+    }
+  },
+  "meta": {
+    "tags": [
+      "舞台"
+    ]
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

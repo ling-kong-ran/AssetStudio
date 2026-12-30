@@ -87,6 +87,8 @@ class Obstacles:
 
     def _near(self, eye, points):
         """The copies that come near a look from the eye to one of the points: their thing, number, place, turn and size."""
+        if not len(points):  # No rays remain when the shot has no subjects or they are all already occluded.
+            return
         way = points - eye
         far = np.linalg.norm(way, axis=1)
         way = way / np.maximum(far, 1e-9)[:, None]

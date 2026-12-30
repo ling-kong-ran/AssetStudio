@@ -37,8 +37,8 @@ def _bounds_y(gltf: dict) -> tuple[float, float]:
     return min(acc["min"][1] for acc in boxes), max(acc["max"][1] for acc in boxes)
 
 
-def test_logged_out_offline_has_no_model_presets(preset_logged_out, tmp_path: Path):
-    """No model ships with the app: without a login and a cloud there is nothing, and using one asks for a login."""
+def test_offline_cloud_entries_require_login(preset_logged_out, tmp_path: Path):
+    """The cloud fixture excludes all bundled entries to test authorization in isolation."""
     assert library.rows("model") == []
     store = Store(tmp_path / "store")
     for use in (lambda: library.get("model.test_prop"),

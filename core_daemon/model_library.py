@@ -1,7 +1,6 @@
 """AssetStudio 3D model presets: the cloud catalogue and the PBR variant engine.
 
-  - Every model preset comes from the cloud catalogue through ``preset_store``: it needs a login, is cached encrypted,
-    and is decrypted in memory when used. No model ships with the app.
+  - The shared preset store serves packaged models offline and handles access and decryption for cloud models.
   - ``generate_builtin_model(store, preset_id, params=None, name=None)``: default params import the preset as is;
     other params compile a PBR-preserving variant with Blender (on a private temporary copy, removed afterwards).
   - ``generate_asset_variant`` tweaks any GLB in the store; ``reset_and_seed_workspace`` resets a demo workspace.
@@ -126,12 +125,8 @@ def _inspect_glb_quick(glb: Path | bytes) -> dict[str, Any]:
         raise RuntimeError("无效的 glTF 2.0 GLB")
     gltf = json.loads(raw[20:20 + json_len].decode("utf-8"))
     accessors = gltf.get("accessors") or []
-    mins_x = [a["min"][0] for a in accessors if a.get("type") == "VEC3" and "min" in a]
-    maxs_x = [a["max"][0] for a in accessors if a.get("type") == "VEC3" and "max" in a]
-    mins_y = [a["min"][1] for a in accessors if a.get("type") == "VEC3" and "min" in a]
-    maxs_y = [a["max"][1] for a in accessors if a.get("type") == "VEC3" and "max" in a]
-    mins_z = [a["min"][2] for a in accessors if a.get("type") == "VEC3" and "min" in a]
-    maxs_z = [a["max"][2] for a in accessors if a.get("type") == "VEC3" and "max" in a]
+    # Normals, animation tracks and morph deltas can all be VEC3 accessors with unrelated bounds.
+    positions = []
 
     tris = 0
     verts = 0
@@ -140,18 +135,20 @@ def _inspect_glb_quick(glb: Path | bytes) -> dict[str, Any]:
             attrs = prim.get("attributes") or {}
             pos_idx = attrs.get("POSITION")
             if pos_idx is not None and pos_idx < len(accessors):
-                verts += int(accessors[pos_idx].get("count", 0))
+                pos = accessors[pos_idx]
+                positions.append(pos)
+                verts += int(pos.get("count", 0))
             if prim.get("mode", 4) == 4:
                 if "indices" in prim and prim["indices"] < len(accessors):
                     tris += int(accessors[prim["indices"]].get("count", 0)) // 3
                 elif pos_idx is not None and pos_idx < len(accessors):
                     tris += int(accessors[pos_idx].get("count", 0)) // 3
 
-    dims = [
-        round((max(maxs_x) - min(mins_x)) if mins_x else 0.0, 3),
-        round((max(maxs_z) - min(mins_z)) if mins_z else 0.0, 3),
-        round((max(maxs_y) - min(mins_y)) if mins_y else 0.0, 3),
-    ]
+    if not positions or any("min" not in a or "max" not in a for a in positions):
+        raise RuntimeError("GLB requires POSITION bounds to measure the model")
+    # glTF Y is up. The catalogue reports width, depth, height.
+    dims = [round(max(a["max"][i] for a in positions) - min(a["min"][i] for a in positions), 3)
+            for i in (0, 2, 1)]
     return {
         "sizeBytes": len(raw),
         "vertexCount": verts,
@@ -159,7 +156,7 @@ def _inspect_glb_quick(glb: Path | bytes) -> dict[str, Any]:
         "materialCount": len(gltf.get("materials") or []),
         "imageCount": len(gltf.get("images") or []),
         "dimensions": dims,
-        "minZ": round(min(mins_y), 6) if mins_y else 0.0,
+        "minZ": round(min(a["min"][1] for a in positions), 6),
     }
 
 # ---------------------------------------------------------------------------

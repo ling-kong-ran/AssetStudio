@@ -148,6 +148,18 @@ def body(size, *places, **more):
     return {"solid": {"shape": "box", "size": size, "edge": 0, "uneven": 0, "material": PLAIN["ground"]["material"], "seed": 1, **more}, "places": [{"at": at} for at in places]}
 
 
+def test_set_can_be_chosen_before_a_subject_is_added(library):
+    store, ids = library
+    stage = {**PLAIN, "solids": [body([8, 4, .3], [0, 0, 2])]}
+    empty = scene(shots=[shot(fill=.5)], set=stage)
+    track = camera.bake(store, empty)
+    assert len(track["position"]) == 3 * empty["frames"]
+    assert "HIDDEN" not in codes(track)
+    # The same set still blocks a real subject, including when its obstacle data is reused.
+    occupied = scene([actor("a", ids["door"])], empty["shots"], set=stage)
+    assert "HIDDEN" in codes(camera.bake(store, occupied))
+
+
 HILLS = {"flat": 3, "height": 5, "scale": 16, "sharp": 0, "seed": 2}
 
 

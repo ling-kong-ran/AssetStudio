@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from core_daemon import agent_skills, motion_edit, motion_library, skill_store, vfx_library
+from core_daemon import agent_skills, model_library, motion_edit, motion_library, skill_store, vfx_library
 from core_daemon.api import create_app
 from core_daemon.presets import asset_checks, library, paid_export, store as preset_store
 from core_daemon.store import Problem, Store
@@ -328,3 +328,17 @@ def test_what_is_not_free_or_lies_under_another_name_is_refused(shipped, change)
     shipped("vfx.mine", **change)
     with pytest.raises(ValueError, match="mine"):
         preset_store.bundled("vfx")
+
+
+def test_bundled_model_measurements(signed_out):
+    """Shipped models can be imported and measured offline."""
+    rows = library.rows("model")
+    assert rows and rows == library.listing("model", bundled_only=True)["presets"]
+    local = signed_out
+    for row in rows:
+        assert row["bundled"] and row["access"] == "granted" and row["tier"] == "free"
+        assert row["state"] == "ready" and row["thumb"]
+        stats = model_library.generate_builtin_model(local, row["id"])["stats"]
+        assert stats["sizeBytes"] == row["sizeBytes"] > 0
+        assert stats["dimensions"] == pytest.approx(row["dimensions"], abs=.001)
+        assert stats["triangleCount"] > 0

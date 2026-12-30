@@ -591,6 +591,7 @@ def _shipped(root: Path, family: str, members: tuple[str, ...]) -> dict[str, dic
             "id": asset_id, "bundled": True, "price": 0, "unlocked": False,
             "subscriptionRequired": False, "subscriptionLapsed": False, "access": "granted", "state": "ready",
             "cached": True, "cachedVersion": None,
+            "plainSize": sum((place / name).stat().st_size for name in names if name not in ("meta.json", "thumb.png")),
             "files": [name for name in names if name not in ("meta.json", "thumb.png")],
             "thumbUrl": f"/production/presets/{asset_id}/thumbnail" if "thumb.png" in names else None,
         }
