@@ -1,0 +1,162 @@
+{
+  "slug": "aureate_knight",
+  "family": "model",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "鎏金骑士",
+      "description": "金色光点组成的持剑角色，带重斩、架势和奔跑三个动作。",
+      "tags": [
+        "角色",
+        "巨剑",
+        "发光"
+      ]
+    },
+    "zh-TW": {
+      "name": "鎏金騎士",
+      "description": "金色光點組成的持劍角色，帶重斬、架勢和奔跑三個動作。",
+      "tags": [
+        "角色",
+        "巨劍",
+        "發光"
+      ]
+    },
+    "en": {
+      "name": "Aureate Knight",
+      "description": "A sword bearer formed from points of light with slam, guard and run clips.",
+      "tags": [
+        "Character",
+        "Greatsword",
+        "Glow"
+      ]
+    },
+    "ja": {
+      "name": "金光の騎士",
+      "description": "金の光点で形作られた騎士。大剣の振り下ろし、構え、走りを収録。",
+      "tags": [
+        "キャラクター",
+        "大剣",
+        "発光"
+      ]
+    },
+    "ko": {
+      "name": "황금 기사",
+      "description": "금빛 입자로 만든 기사. 내려치기, 방어 자세, 달리기 포함.",
+      "tags": [
+        "캐릭터",
+        "대검",
+        "발광"
+      ]
+    },
+    "de": {
+      "name": "Goldener Ritter",
+      "description": "Ein Ritter aus Lichtpunkten mit drei Animationen für Schlag, Deckung und Lauf.",
+      "tags": [
+        "Figur",
+        "Großschwert",
+        "Leuchten"
+      ]
+    },
+    "fr": {
+      "name": "Chevalier doré",
+      "description": "Un chevalier en points lumineux avec trois animations de frappe, de garde et de course.",
+      "tags": [
+        "Personnage",
+        "Espadon",
+        "Lueur"
+      ]
+    },
+    "es": {
+      "name": "Caballero dorado",
+      "description": "Guerrero de puntos de luz con animaciones de golpe, guardia y carrera.",
+      "tags": [
+        "Personaje",
+        "Mandoble",
+        "Brillo"
+      ]
+    },
+    "pt-BR": {
+      "name": "Cavaleiro dourado",
+      "description": "Guerreiro de pontos de luz com animações de golpe, guarda e corrida.",
+      "tags": [
+        "Personagem",
+        "Espadão",
+        "Brilho"
+      ]
+    },
+    "ru": {
+      "name": "Золотой рыцарь",
+      "description": "Рыцарь из светящихся точек с анимациями удара, стойки и бега.",
+      "tags": [
+        "Персонаж",
+        "Меч",
+        "Свечение"
+      ]
+    },
+    "it": {
+      "name": "Cavaliere dorato",
+      "description": "Un cavaliere di punti luminosi con animazioni di colpo, guardia e corsa.",
+      "tags": [
+        "Personaggio",
+        "Spadone",
+        "Bagliore"
+      ]
+    },
+    "tr": {
+      "name": "Altın şövalye",
+      "description": "Işık noktalarından oluşan şövalye, darbe, savunma ve koşu hareketleriyle.",
+      "tags": [
+        "Karakter",
+        "Büyük kılıç",
+        "Parıltı"
+      ]
+    },
+    "pl": {
+      "name": "Złoty rycerz",
+      "description": "Rycerz z punktów światła z animacjami ciosu, gardy i biegu.",
+      "tags": [
+        "Postać",
+        "Wielki miecz",
+        "Blask"
+      ]
+    }
+  },
+  "meta": {
+    "group": "角色类",
+    "storeCategory": "character_anim",
+    "license": "Apache-2.0",
+    "skeletonStandard": "assetstudio_mannequin",
+    "credit": "AssetStudio · Meta MHR · Quaternius",
+    "dimensions": [
+      1.425528,
+      1.955371,
+      1.751372
+    ],
+    "tags": [
+      "角色",
+      "巨剑",
+      "发光"
+    ]
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "author": "AssetStudio",
+    "license": "Apache-2.0",
+    "skeleton": {
+      "source": "Meta MHR",
+      "author": "Meta Platforms, Inc. and affiliates",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-MHR.txt"
+    },
+    "adaptedMotion": {
+      "source": "Quaternius Universal Animation Library",
+      "author": "Quaternius",
+      "license": "CC0-1.0",
+      "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+      "clips": [
+        "Sword_Heavy_Combo",
+        "Jog_Fwd_Loop"
+      ]
+    }
+  }
+}

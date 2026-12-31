@@ -1,0 +1,162 @@
+{
+  "slug": "aureate_guard",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "鎏金骑士 · 持剑待机",
+      "description": "举剑保持戒备，重心轻微起伏，可循环。",
+      "tags": [
+        "战斗",
+        "待机",
+        "循环"
+      ]
+    },
+    "zh-TW": {
+      "name": "鎏金騎士 · 持劍待機",
+      "description": "舉劍保持戒備，重心輕微起伏，可循環。",
+      "tags": [
+        "戰鬥",
+        "待機",
+        "循環"
+      ]
+    },
+    "en": {
+      "name": "Aureate Knight · Guard",
+      "description": "Hold the blade up with a subtle looping shift in weight.",
+      "tags": [
+        "Combat",
+        "Guard",
+        "Loop"
+      ]
+    },
+    "ja": {
+      "name": "金光の騎士・構え",
+      "description": "剣を構えたまま重心がわずかに動くループ。",
+      "tags": [
+        "戦闘",
+        "待機",
+        "ループ"
+      ]
+    },
+    "ko": {
+      "name": "황금 기사 · 대기",
+      "description": "검을 들고 무게중심을 조금씩 옮기는 반복 동작.",
+      "tags": [
+        "전투",
+        "대기",
+        "반복"
+      ]
+    },
+    "de": {
+      "name": "Goldener Ritter · Wache",
+      "description": "Wachhaltung mit erhobenem Schwert und leichter Gewichtsverlagerung.",
+      "tags": [
+        "Kampf",
+        "Wache",
+        "Schleife"
+      ]
+    },
+    "fr": {
+      "name": "Chevalier doré · Garde",
+      "description": "Garde en boucle, épée levée et léger transfert de poids.",
+      "tags": [
+        "Combat",
+        "Garde",
+        "Boucle"
+      ]
+    },
+    "es": {
+      "name": "Caballero dorado · Guardia",
+      "description": "Guardia en bucle con la espada en alto y un leve balanceo.",
+      "tags": [
+        "Combate",
+        "Guardia",
+        "Bucle"
+      ]
+    },
+    "pt-BR": {
+      "name": "Cavaleiro dourado · Guarda",
+      "description": "Guarda em ciclo com a espada erguida e leve oscilação.",
+      "tags": [
+        "Combate",
+        "Guarda",
+        "Ciclo"
+      ]
+    },
+    "ru": {
+      "name": "Золотой рыцарь · Стойка",
+      "description": "Циклическое покачивание в стойке с поднятым мечом.",
+      "tags": [
+        "Бой",
+        "Стойка",
+        "Цикл"
+      ]
+    },
+    "it": {
+      "name": "Cavaliere dorato · Guardia",
+      "description": "Guardia ciclica con spada alzata e lieve spostamento del peso.",
+      "tags": [
+        "Battaglia",
+        "Guardia",
+        "Ciclo"
+      ]
+    },
+    "tr": {
+      "name": "Altın şövalye · Nöbet",
+      "description": "Kılıç havada, hafif ağırlık değişimiyle tekrarlanan duruş.",
+      "tags": [
+        "Savaş",
+        "Nöbet",
+        "Döngü"
+      ]
+    },
+    "pl": {
+      "name": "Złoty rycerz · Garda",
+      "description": "Zapętlona garda z uniesionym mieczem i lekkim przenoszeniem ciężaru.",
+      "tags": [
+        "Walka",
+        "Garda",
+        "Pętla"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "战斗",
+      "待机",
+      "循环"
+    ],
+    "duration": 7,
+    "loop": true,
+    "sourcePack": "AssetStudio Aureate Knight",
+    "sourceClip": "EmberGuard",
+    "license": "Apache-2.0",
+    "defaultHandPoses": [],
+    "skeletonStandard": "assetstudio_mannequin",
+    "motionCategory": "combat"
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "author": "AssetStudio",
+    "license": "Apache-2.0",
+    "skeleton": {
+      "source": "Meta MHR",
+      "author": "Meta Platforms, Inc. and affiliates",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-MHR.txt"
+    },
+    "adaptedMotion": {
+      "source": "Quaternius Universal Animation Library",
+      "author": "Quaternius",
+      "license": "CC0-1.0",
+      "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+      "clips": [
+        "Sword_Heavy_Combo"
+      ]
+    },
+    "sourcePack": "AssetStudio Aureate Knight",
+    "sourceClip": "EmberGuard"
+  }
+}

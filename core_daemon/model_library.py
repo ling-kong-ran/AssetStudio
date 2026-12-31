@@ -22,7 +22,7 @@ from .publish import bridge_scripts
 from .store import Problem, Store
 
 
-MODEL_GROUPS: tuple[str, ...] = ("建筑类", "植物类", "场景类", "武器类")
+MODEL_GROUPS: tuple[str, ...] = ("建筑类", "植物类", "场景类", "武器类", "角色类")
 
 # Demo workspace motions. They come from the catalogue, so a logged-out reset seeds none of them.
 DEFAULT_SEED_MOTION_IDS: tuple[str, ...] = (
@@ -107,6 +107,7 @@ def own_fields(entry: dict[str, Any]) -> dict[str, Any]:
     return {
         **own,
         "category": own["group"],
+        **{key: entry["meta"][key] for key in ("skeletonStandard", "license") if key in entry["meta"]},
         **({"joints": entry["meta"]["joints"]} if entry["meta"].get("joints") else {}),
         "paramSchema": build_pbr_variant_schema(),
         "sizeBytes": int(entry.get("plainSize") or 0),
@@ -288,6 +289,8 @@ def generate_builtin_model(
     if not out_name.lower().endswith(".glb"):
         out_name += ".glb"
     operation = {"presetId": preset_id, "credit": preset["credit"], "params": merged}
+    if "license" in preset:
+        operation["license"] = preset["license"]
 
     is_paid = preset_store.is_paid_tier(preset.get("tier"))
 
@@ -302,6 +305,7 @@ def generate_builtin_model(
                 operation={"kind": "model_preset", **operation},
                 category=preset["storeCategory"],
                 tags=list(preset["tags"]),
+                skeleton_standard=preset.get("skeletonStandard"),
             )
         else:
             archived = store.import_bytes(
@@ -311,6 +315,7 @@ def generate_builtin_model(
                 operation={"kind": "model_preset", **operation},
                 category=preset["storeCategory"],
                 tags=list(preset["tags"]),
+                skeleton_standard=preset.get("skeletonStandard"),
             )
         return {
             "ok": True,

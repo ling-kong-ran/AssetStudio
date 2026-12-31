@@ -1,0 +1,136 @@
+{
+  "slug": "aureate_hud",
+  "family": "ui",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "熔岩巨剑 · 战斗界面",
+      "description": "金色等级环、生命条与耐力条。",
+      "tags": [
+        "战斗",
+        "血条",
+        "等级"
+      ]
+    },
+    "zh-TW": {
+      "name": "熔岩巨劍 · 戰鬥介面",
+      "description": "金色等級環、生命條與耐力條。",
+      "tags": [
+        "戰鬥",
+        "血條",
+        "等級"
+      ]
+    },
+    "en": {
+      "name": "Ember Blade · Combat HUD",
+      "description": "A golden level ring with health and stamina bars.",
+      "tags": [
+        "Combat",
+        "Health",
+        "Level"
+      ]
+    },
+    "ja": {
+      "name": "熔岩の大剣・戦闘HUD",
+      "description": "金色のレベルリングと体力・スタミナゲージ。",
+      "tags": [
+        "戦闘",
+        "体力",
+        "レベル"
+      ]
+    },
+    "ko": {
+      "name": "용암 대검 · 전투 HUD",
+      "description": "금빛 레벨 고리와 체력 및 지구력 막대.",
+      "tags": [
+        "전투",
+        "체력",
+        "레벨"
+      ]
+    },
+    "de": {
+      "name": "Glutklinge · Kampf-HUD",
+      "description": "Goldener Stufenring mit Lebens- und Ausdauerbalken.",
+      "tags": [
+        "Kampf",
+        "Leben",
+        "Stufe"
+      ]
+    },
+    "fr": {
+      "name": "Lame de braise · Combat",
+      "description": "Anneau de niveau doré avec barres de vie et d’endurance.",
+      "tags": [
+        "Combat",
+        "Vie",
+        "Niveau"
+      ]
+    },
+    "es": {
+      "name": "Hoja de brasa · Combate",
+      "description": "Anillo de nivel dorado con barras de salud y resistencia.",
+      "tags": [
+        "Combate",
+        "Salud",
+        "Nivel"
+      ]
+    },
+    "pt-BR": {
+      "name": "Lâmina de brasa · Combate",
+      "description": "Anel dourado de nível com barras de vida e vigor.",
+      "tags": [
+        "Combate",
+        "Vida",
+        "Nível"
+      ]
+    },
+    "ru": {
+      "name": "Клинок пламени · Бой",
+      "description": "Золотое кольцо уровня и полосы здоровья и выносливости.",
+      "tags": [
+        "Бой",
+        "Здоровье",
+        "Уровень"
+      ]
+    },
+    "it": {
+      "name": "Lama ardente · Combattimento",
+      "description": "Anello dorato del livello con barre di vita e resistenza.",
+      "tags": [
+        "Battaglia",
+        "Vita",
+        "Livello"
+      ]
+    },
+    "tr": {
+      "name": "Kor kılıcı · Savaş arayüzü",
+      "description": "Altın seviye halkası, sağlık ve dayanıklılık çubukları.",
+      "tags": [
+        "Savaş",
+        "Sağlık",
+        "Seviye"
+      ]
+    },
+    "pl": {
+      "name": "Żarzące ostrze · Walka",
+      "description": "Złoty pierścień poziomu z paskami zdrowia i wytrzymałości.",
+      "tags": [
+        "Walka",
+        "Zdrowie",
+        "Poziom"
+      ]
+    }
+  },
+  "meta": {
+    "artboardCount": 1,
+    "tags": [
+      "战斗",
+      "血条",
+      "等级"
+    ]
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

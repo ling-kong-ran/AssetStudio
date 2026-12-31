@@ -1,0 +1,237 @@
+{
+  "version": 2,
+  "name": "熔岩巨剑 · 命中反馈",
+  "colors": {
+    "gold": "#F29E38",
+    "bright": "#FFDCAE"
+  },
+  "numbers": {},
+  "fonts": {},
+  "texts": {},
+  "textStyles": {
+    "damage": {
+      "size": 98,
+      "weight": 600,
+      "spacing": -4,
+      "lineHeight": 1.12
+    },
+    "combo": {
+      "size": 38,
+      "weight": 600,
+      "spacing": -1,
+      "lineHeight": 1.12
+    }
+  },
+  "components": [],
+  "artboards": [
+    {
+      "id": "damage",
+      "name": "熔岩巨剑 · 命中反馈",
+      "x": 0,
+      "y": 0,
+      "width": 1920,
+      "height": 1080,
+      "root": {
+        "id": "screen",
+        "type": "box",
+        "name": "全屏界面",
+        "layout": "stack",
+        "width": "fill",
+        "height": "fill",
+        "children": [
+          {
+            "id": "impact",
+            "name": "伤害与连击",
+            "type": "box",
+            "width": 423.281,
+            "height": 216.562,
+            "place": {
+              "dx": 1102.5,
+              "dy": 312.188
+            },
+            "layout": "stack",
+            "children": [
+              {
+                "id": "damageTint",
+                "name": "辉光外层",
+                "type": "box",
+                "width": 358.594,
+                "height": 216.562,
+                "place": {
+                  "dx": 7.031,
+                  "dy": 1.406
+                },
+                "fill": {
+                  "type": "radial",
+                  "stops": [
+                    [
+                      0,
+                      "#F29E3866"
+                    ],
+                    [
+                      0.5,
+                      "#F29E3816"
+                    ],
+                    [
+                      1,
+                      "#F29E3800"
+                    ]
+                  ]
+                },
+                "radius": 108.281
+              },
+              {
+                "id": "damageCore0",
+                "name": "辉光内层 1",
+                "type": "box",
+                "width": 136.406,
+                "height": 157.5,
+                "place": {
+                  "dx": 9.844,
+                  "dy": 28.125
+                },
+                "fill": {
+                  "type": "radial",
+                  "stops": [
+                    [
+                      0,
+                      "#F29E3840"
+                    ],
+                    [
+                      0.5,
+                      "#F29E3816"
+                    ],
+                    [
+                      1,
+                      "#F29E3800"
+                    ]
+                  ]
+                },
+                "radius": 68.203
+              },
+              {
+                "id": "damageCore1",
+                "name": "辉光内层 2",
+                "type": "box",
+                "width": 136.406,
+                "height": 157.5,
+                "place": {
+                  "dx": 84.375,
+                  "dy": 28.125
+                },
+                "fill": {
+                  "type": "radial",
+                  "stops": [
+                    [
+                      0,
+                      "#F29E3840"
+                    ],
+                    [
+                      0.5,
+                      "#F29E3816"
+                    ],
+                    [
+                      1,
+                      "#F29E3800"
+                    ]
+                  ]
+                },
+                "radius": 68.203
+              },
+              {
+                "id": "damageCore2",
+                "name": "辉光内层 3",
+                "type": "box",
+                "width": 136.406,
+                "height": 157.5,
+                "place": {
+                  "dx": 144.844,
+                  "dy": 28.125
+                },
+                "fill": {
+                  "type": "radial",
+                  "stops": [
+                    [
+                      0,
+                      "#F29E3840"
+                    ],
+                    [
+                      0.5,
+                      "#F29E3816"
+                    ],
+                    [
+                      1,
+                      "#F29E3800"
+                    ]
+                  ]
+                },
+                "radius": 68.203
+              },
+              {
+                "id": "damageCore3",
+                "name": "辉光内层 4",
+                "type": "box",
+                "width": 136.406,
+                "height": 157.5,
+                "place": {
+                  "dx": 203.906,
+                  "dy": 28.125
+                },
+                "fill": {
+                  "type": "radial",
+                  "stops": [
+                    [
+                      0,
+                      "#F29E3840"
+                    ],
+                    [
+                      0.5,
+                      "#F29E3816"
+                    ],
+                    [
+                      1,
+                      "#F29E3800"
+                    ]
+                  ]
+                },
+                "radius": 68.203
+              },
+              {
+                "id": "damageValue",
+                "name": "伤害值",
+                "type": "text",
+                "width": 258.75,
+                "height": 116.719,
+                "place": {
+                  "dx": 58.359,
+                  "dy": 52.031
+                },
+                "text": "1,284",
+                "style": "damage",
+                "color": "$bright",
+                "align": "center",
+                "code": "DamageValue"
+              },
+              {
+                "id": "combo",
+                "name": "连击次数",
+                "type": "text",
+                "width": 77.344,
+                "height": 52.031,
+                "place": {
+                  "dx": 320.625,
+                  "dy": 107.016
+                },
+                "text": "×3",
+                "style": "combo",
+                "color": "$gold",
+                "align": "start",
+                "code": "ComboCount"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

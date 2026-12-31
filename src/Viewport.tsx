@@ -34,6 +34,7 @@ export type CaptureViewport = (maxWidth?: number) => Promise<ViewportCaptureResu
 export interface ViewportScene {
   /** The baked cameras of `shots`. Null until they are computed. */
   track: CameraTrack | null;
+  playCamera?: ReturnType<typeof cameraAt>;
   shots: Shot[];
   /** Size of the picture; everything beside it is darkened. */
   picture: { width: number; height: number };
@@ -109,7 +110,7 @@ export default function Viewport(props: ViewportProps) {
   const requestDraw = useRef<() => void>(() => {});
   const { scene } = props;
   useEffect(() => requestDraw.current(), [
-    props.items, props.actors, props.frame, props.fps, scene?.track, scene?.shots, scene?.picture, scene?.through, scene?.set, scene?.quality, props.selectedId,
+    props.items, props.actors, props.frame, props.fps, scene?.playCamera, scene?.track, scene?.shots, scene?.picture, scene?.through, scene?.set, scene?.quality, props.selectedId,
     props.selectedActorId, props.soloLayerId, props.grid, props.view, props.resetKey, props.frameAllKey, props.replay, props.anchorEnabled, props.playing, props.socketMarkers,
   ]);
 
@@ -185,6 +186,7 @@ export default function Viewport(props: ViewportProps) {
     let lastView: ViewKind | null = null, lastReset = -1, lastFrameAll = props.frameAllKey ?? 0;
     const cameraNow = () => {
       const { scene, frame } = latest.current;
+      if (scene?.playCamera) return scene.playCamera;
       return scene?.track ? cameraAt(scene.track, scene.shots, frame) : null;
     };
     const shown = (): Shown => {

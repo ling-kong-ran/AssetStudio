@@ -35,6 +35,7 @@ FAMILIES = {
     "vfx": Family("core_daemon.vfx_library", preview=True),
     "sfx": Family("core_daemon.sound_design.clips", cloud=False),
     "ui": Family("core_daemon.ui_vector", cloud=False),
+    "scene": Family("core_daemon.scene_design.examples", cloud=False),
     "set": Family("core_daemon.scene_design.shipped", cloud=False),
     "workflow": Family("core_daemon.workflow.package.paid", per_use=True),
     "skill": Family("core_daemon.agent_skills", cloud=False, thumb=False),

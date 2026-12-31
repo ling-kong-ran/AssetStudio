@@ -209,7 +209,34 @@ export interface Shot {
 }
 
 /** A scene as it is stored: core_daemon/scene_design/schema.py says what every field means and may hold. */
+export interface PlayerAction {
+  key: string;
+  clipIndex?: number;
+  itemIds: string[];
+  interfaceIds: string[];
+  audioIds: string[];
+  actionFrom: number;
+  actionTo: number;
+  actionSpeed: number;
+}
+export interface ScenePlayer {
+  actorId: string;
+  idleClip?: number;
+  moveClip?: number;
+  metresPerSecond: number;
+  cameraPosition: Vec3;
+  cameraTarget: Vec3;
+  actions: PlayerAction[];
+}
+export interface SceneControls {
+  actorId: string;
+  keys: Record<"forward" | "backward" | "left" | "right", string>;
+  hudIds: string[];
+  players: ScenePlayer[];
+}
+
 export interface Scene {
+  controls?: SceneControls;
   version: 2;
   name: string;
   fps: number;

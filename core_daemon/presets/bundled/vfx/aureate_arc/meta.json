@@ -1,0 +1,149 @@
+{
+  "slug": "aureate_arc",
+  "family": "vfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "鎏光 · 剑迹",
+      "description": "剑尖划出金色弧线，双层余辉沿挥剑轨迹收拢。",
+      "tags": [
+        "刀光",
+        "轨迹",
+        "余辉"
+      ]
+    },
+    "zh-TW": {
+      "name": "鎏光 · 劍跡",
+      "description": "劍尖劃出金色弧線，雙層餘輝沿揮劍軌跡收攏。",
+      "tags": [
+        "刀光",
+        "軌跡",
+        "餘輝"
+      ]
+    },
+    "en": {
+      "name": "Aureate Arc",
+      "description": "A gold arc traces the sword tip with two fading echoes along the swing.",
+      "tags": [
+        "Blade",
+        "Trail",
+        "Afterglow"
+      ]
+    },
+    "ja": {
+      "name": "金光の剣跡",
+      "description": "剣先が金色の弧を描き、二重の残光が軌跡を追う。",
+      "tags": [
+        "剣閃",
+        "軌跡",
+        "残光"
+      ]
+    },
+    "ko": {
+      "name": "황금 검흔",
+      "description": "검 끝이 황금빛 호를 그리며 두 겹의 잔광을 남깁니다.",
+      "tags": [
+        "검광",
+        "궤적",
+        "잔광"
+      ]
+    },
+    "de": {
+      "name": "Goldene Klinge",
+      "description": "Der Schwertspitze folgen ein goldener Bogen und zwei verblassende Lichtspuren.",
+      "tags": [
+        "Klinge",
+        "Spur",
+        "Nachglühen"
+      ]
+    },
+    "fr": {
+      "name": "Arc doré",
+      "description": "La pointe de l’épée dessine un arc doré suivi de deux lueurs qui s’estompent.",
+      "tags": [
+        "Lame",
+        "Traînée",
+        "Rémanence"
+      ]
+    },
+    "es": {
+      "name": "Arco dorado",
+      "description": "La punta de la espada traza un arco de oro y deja una doble estela que se desvanece.",
+      "tags": [
+        "Hoja",
+        "Estela",
+        "Resplandor"
+      ]
+    },
+    "pt-BR": {
+      "name": "Arco dourado",
+      "description": "A ponta da espada traça um arco dourado com dois rastros que se apagam.",
+      "tags": [
+        "Lâmina",
+        "Rastro",
+        "Brilho"
+      ]
+    },
+    "ru": {
+      "name": "Золотой росчерк",
+      "description": "Острие меча описывает золотую дугу, оставляя двойной затухающий след.",
+      "tags": [
+        "Клинок",
+        "След",
+        "Послесвечение"
+      ]
+    },
+    "it": {
+      "name": "Arco dorato",
+      "description": "La punta della spada traccia un arco dorato con due scie che si dissolvono.",
+      "tags": [
+        "Lama",
+        "Scia",
+        "Bagliore"
+      ]
+    },
+    "tr": {
+      "name": "Altın Kavis",
+      "description": "Kılıcın ucu altın bir yay çizer ve arkasında sönen iki ışık izi bırakır.",
+      "tags": [
+        "Kılıç",
+        "İz",
+        "Parıltı"
+      ]
+    },
+    "pl": {
+      "name": "Złoty łuk",
+      "description": "Czubek miecza kreśli złoty łuk i pozostawia dwie gasnące smugi.",
+      "tags": [
+        "Ostrze",
+        "Smuga",
+        "Poświata"
+      ]
+    }
+  },
+  "meta": {
+    "category": "战斗特效",
+    "tags": [
+      "刀光",
+      "轨迹",
+      "余辉"
+    ],
+    "color": "#FFAA40",
+    "phases": [
+      {
+        "id": "strike",
+        "frames": 90,
+        "loop": false
+      }
+    ],
+    "markers": [
+      "impact"
+    ],
+    "points": [],
+    "bodies": []
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

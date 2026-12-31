@@ -20,7 +20,8 @@ export const DRAFT_KEY = "asset-studio.v1.draft";
 /** The default names a scene can carry until it is renamed: shown in the interface language. */
 export type DefaultSceneName = "untitled" | "starter" | "stage";
 /** A scene while it is worked on, before it is saved. */
-export interface Draft extends Required<Scene> {
+type SceneData = Required<Omit<Scene, "controls">> & Pick<Scene, "controls">;
+export interface Draft extends SceneData {
   /** Set while the scene keeps a default name; `name` then only holds that name as first written. */
   defaultName?: DefaultSceneName;
   selectedId: string | null;
@@ -32,7 +33,7 @@ export type ActorPatch = Patch<Omit<SceneActor, "id" | "assetId">>;
 export type AudioPatch = Patch<Omit<SceneAudioClip, "id" | "audioId" | "url">>;
 export type CuePatch = Partial<Omit<SceneAudioCue, "id">>;
 /** What belongs to the scene as a whole. */
-export type ScenePatch = Partial<Pick<Scene, "fps" | "frames" | "frame" | "ui" | "set">>;
+export type ScenePatch = Partial<Pick<Scene, "fps" | "frames" | "frame" | "ui" | "set" | "controls">>;
 /** A row of a stored scene that cannot be read. It is left out so that the rest opens, and the user is told. */
 export interface SkippedRow { list: string; name: string; reason: string }
 export function skippedRowsText(rows: readonly SkippedRow[]): string {
@@ -89,7 +90,7 @@ export interface CommandResult { ok: boolean; revision: string; data?: unknown; 
 export interface RevisionInfo { id: string; parentId: string | null; timestamp: number; label: string; type: string; replayedFrom?: string; follows?: boolean; requestId?: string }
 type EditCommand = Extract<WorkspaceCommand, {type:"vfx.layer.set" | "vfx.texture"}>;
 // The parts of a scene that a revision keeps whole when they change. Effects are kept row by row: their designs are large.
-const WHOLE = ["fps", "frames", "frame", "actors", "audioClips", "audioCues", "ui", "shots", "set"] as const;
+const WHOLE = ["fps", "frames", "frame", "actors", "audioClips", "audioCues", "ui", "shots", "set", "controls"] as const;
 interface Delta {
   name?: string;
   /** Sent with every name change; deltas saved before it existed carry only the name. */
@@ -319,6 +320,7 @@ function readScene(raw:unknown,skipped?:SkippedRow[]):Draft {
   const scene=sceneWithout({...parts,ui:readRows<Scene["ui"][number]>("ui",raw.ui,row("ui")),name:name||defaultSceneTitle("untitled"),actors,items,audioClips,audioCues,shots,customAssets,
     selectedId:items.some(i=>i.id===selectedId)?selectedId:null,...(defaultName?{defaultName}:{})} as Draft,new Set(lost));
   for(const key of ["fps","frames","frame","set","shots"] as const) right(wrongField(key,scene[key],namesOf(scene)));
+  if(scene.controls) right(wrongField("controls",scene.controls,namesOf(scene)));
   right(wrongShots(scene.shots,scene.frames));
   for(const item of scene.items) right(wrongRow("items",item,namesOf(scene)));
   for(const actor of scene.actors) right(wrongSounds("actors",actor));
@@ -555,7 +557,7 @@ function replay(state:BusState,ids:string[]) {
   }
   return staged;
 }
-interface ViewState extends Omit<Required<Scene>,"version"|"name"> {
+interface ViewState extends Omit<SceneData,"version"|"name"> {
   /** Show sceneTitle({name: sceneName, defaultName: sceneDefaultName}), not sceneName. */
   sceneName:string; sceneDefaultName:DefaultSceneName|null; selectedId:string|null; currentRevision:string; revisions:RevisionInfo[];
   /** Stable through edits and saves. Opening another scene or creating one changes it. */
@@ -569,7 +571,7 @@ interface ViewState extends Omit<Required<Scene>,"version"|"name"> {
   skippedRows:readonly SkippedRow[];
 }
 type DraftStorage=Pick<Storage,"getItem"|"setItem">;
-const SCENE_PARTS:readonly (keyof ScenePatch)[]=["fps","frames","frame","ui","set"];
+const SCENE_PARTS:readonly (keyof ScenePatch)[]=["fps","frames","frame","ui","set","controls"];
 // What the library says about a scene comes when it comes, also while something is dragged.
 const KEPT_BOOKS:readonly string[]=["scene.saved","scene.forget"];
 /** The other documents that are the same scene of the library go on from the same revision of it. */

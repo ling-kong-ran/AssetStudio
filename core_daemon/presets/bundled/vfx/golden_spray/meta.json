@@ -1,0 +1,149 @@
+{
+  "slug": "golden_spray",
+  "family": "vfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "鎏光 · 飞烬",
+      "description": "金色火星从撞击点迸出，余烬缓缓升起。",
+      "tags": [
+        "火星",
+        "粒子",
+        "余烬"
+      ]
+    },
+    "zh-TW": {
+      "name": "鎏光 · 飛燼",
+      "description": "金色火星從撞擊點迸出，餘燼緩緩升起。",
+      "tags": [
+        "火星",
+        "粒子",
+        "餘燼"
+      ]
+    },
+    "en": {
+      "name": "Gilded Embers",
+      "description": "Golden sparks erupt on impact and embers drift upwards.",
+      "tags": [
+        "Sparks",
+        "Particles",
+        "Embers"
+      ]
+    },
+    "ja": {
+      "name": "金光・飛び火",
+      "description": "衝撃とともに金色の火花が散り、残り火がゆっくりと舞い上がる。",
+      "tags": [
+        "火花",
+        "粒子",
+        "残り火"
+      ]
+    },
+    "ko": {
+      "name": "금빛 불티",
+      "description": "충돌 지점에서 금빛 불꽃이 튀고 잔불이 떠오른다.",
+      "tags": [
+        "불꽃",
+        "입자",
+        "잔불"
+      ]
+    },
+    "de": {
+      "name": "Goldene Glut",
+      "description": "Goldene Funken sprühen beim Aufprall, Glut steigt langsam auf.",
+      "tags": [
+        "Funken",
+        "Partikel",
+        "Glut"
+      ]
+    },
+    "fr": {
+      "name": "Braises dorées",
+      "description": "Des étincelles jaillissent à l’impact et les braises remontent lentement.",
+      "tags": [
+        "Étincelles",
+        "Particules",
+        "Braises"
+      ]
+    },
+    "es": {
+      "name": "Ascuas doradas",
+      "description": "El impacto lanza chispas doradas y las ascuas se elevan lentamente.",
+      "tags": [
+        "Chispas",
+        "Partículas",
+        "Ascuas"
+      ]
+    },
+    "pt-BR": {
+      "name": "Brasas douradas",
+      "description": "Faíscas douradas irrompem no impacto e as brasas sobem lentamente.",
+      "tags": [
+        "Faíscas",
+        "Partículas",
+        "Brasas"
+      ]
+    },
+    "ru": {
+      "name": "Золотые искры",
+      "description": "От удара летят золотые искры, и угольки плавно поднимаются в воздух.",
+      "tags": [
+        "Искры",
+        "Частицы",
+        "Угольки"
+      ]
+    },
+    "it": {
+      "name": "Braci dorate",
+      "description": "Scintille dorate esplodono all’impatto e le braci si sollevano lentamente.",
+      "tags": [
+        "Scintille",
+        "Particelle",
+        "Braci"
+      ]
+    },
+    "tr": {
+      "name": "Altın kıvılcımlar",
+      "description": "Darbe anında altın kıvılcımlar saçılır ve közler yavaşça yükselir.",
+      "tags": [
+        "Kıvılcım",
+        "Parçacık",
+        "Köz"
+      ]
+    },
+    "pl": {
+      "name": "Złote iskry",
+      "description": "Przy uderzeniu sypią się złote iskry, a żar powoli się unosi.",
+      "tags": [
+        "Iskry",
+        "Cząsteczki",
+        "Żar"
+      ]
+    }
+  },
+  "meta": {
+    "category": "战斗特效",
+    "tags": [
+      "火星",
+      "粒子",
+      "余烬"
+    ],
+    "color": "#FFAA40",
+    "phases": [
+      {
+        "id": "strike",
+        "frames": 96,
+        "loop": false
+      }
+    ],
+    "markers": [
+      "impact"
+    ],
+    "points": [],
+    "bodies": []
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

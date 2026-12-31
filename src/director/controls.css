@@ -1,0 +1,45 @@
+.dr.sd .director-controls {
+  padding: 0;
+  width: min(780px, 94vw);
+  max-height: 90vh;
+  margin: auto;
+  background: var(--panel, #211e1c);
+  color: var(--text, #eee6dc);
+  border: 1px solid #82736269;
+  border-radius: 15px;
+  white-space: normal;
+  box-shadow: 0 20px 80px #0008;
+}
+.dr.sd .director-controls[open] { display: flex; flex-direction: column; }
+.dr.sd .director-controls::backdrop { background: #080708be; }
+.dr.sd .director-controls.is-playing { width: min(94vw, 152vh); height: min(92vh, calc(53vw + 104px)); }
+.director-controls .control-stage { position: relative; flex: 1; min-height: 0; background: #070608; touch-action: none; cursor: crosshair; }
+.director-controls .control-stage .three-viewport { pointer-events: none; }
+.dr.sd .director-controls :is(header,footer) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 18px; flex-shrink: 0;
+  font-size: 13px; background: #181614;
+}
+.director-controls strong { margin-right: auto; font-size: 15px; }
+.dr.sd .director-controls footer { justify-content: flex-end; }
+.dr.sd .director-controls footer > select { margin-right: auto; }
+.director-controls .control-scroll { overflow: auto; min-height: 0; padding: 0 18px 16px; }
+.director-controls .control-fields { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; margin: 16px 0; }
+.director-controls .control-fields label { flex: 1; min-width: 86px; display: grid; gap: 6px; font-size: 12px; color: #cbbfb1; }
+.dr.sd .director-controls :is(select, input:not([type=checkbox]), button, kbd) {
+  color: inherit; border: 1px solid #9284734d; background: #322c27; border-radius: 7px; padding: 7px 9px;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 30px; min-width: 0; max-width: 100%; font-size: 13px;
+}
+.dr.sd .director-controls button:not(:disabled):hover { border-color: #ffa339; }
+.dr.sd .director-controls button.primary { background: #f9a335; color: #211712; font-weight: 600; }
+.dr.sd .director-controls button:disabled { opacity: .47; }
+.dr.sd .director-controls kbd { padding: 4px 9px; min-height: 22px; color: #ffbf69; }
+.director-controls .control-options { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin: 10px 0; font-size: 12px; }
+.director-controls .control-options label { display: flex; align-items: center; gap: 5px; }
+.director-controls .control-options input { accent-color: #f9a335; }
+.director-controls .control-action { background: #161413; padding: 1px 13px 5px; border-radius: 10px; margin-bottom: 12px; }
+.director-controls p, .director-controls .control-options span { color: #bbaa98; font-size: 12px; }
+.director-controls p { margin: 12px 0 0; }
+.director-controls [role=alert] { color: #ff987e; margin-right: auto; }
+@container plate (max-width: 670px) {
+  .dr.sd .stage-head:not(.sub) > .meta, .dr.sd .stage-head:not(.sub) > button:has(.lucide-gamepad-2) span { display: none; }
+}

@@ -85,7 +85,7 @@ def check_studio_runtime():
 
     from core_daemon.presets import library, store as preset_store
     shipped = {family.name: preset_store.bundled(family.name) for family in preset_store.BUNDLED.iterdir()}
-    if not all(shipped.get(family) for family in ("motion", "vfx", "sfx", "ui", "set", "skill")):
+    if not all(shipped.get(family) for family in ("model", "motion", "vfx", "sfx", "ui", "set", "scene", "skill")):
         raise RuntimeError(f"Missing packaged presets: {preset_store.BUNDLED}")
     for family, entries in shipped.items():
         for asset_id in entries:

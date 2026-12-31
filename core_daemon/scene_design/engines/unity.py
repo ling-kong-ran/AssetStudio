@@ -29,7 +29,7 @@ from ...workflow.edits import read_glb_bytes, write_glb_bytes
 from .. import bounds, sets
 from ..spread import with_copies
 from . import unity_parts as parts
-from . import unity_project
+from . import unity_controls, unity_project
 from .manifest import Names, Scene
 from .places import around, frames_of, reach, towards
 from .unity_models import Model, Track, animation, clip, curve, models, one_way, there, tracks, turned
@@ -74,6 +74,8 @@ def usage(made: Scene) -> list[str]:
     return [
         tr("Unity 6000.3 以上，{pipeline} · 打开场景 {scene}，按播放就开始：模型、灯光、天空、相机、特效和界面都是独立的物体。", scene=f"`{NAME}.unity`",
            pipeline="URP" if _urp(made) else "Built-in Render Pipeline"),
+        *([tr("这个场景默认由玩家操作。移动和动作键见 {component}，要用原来的演出，在那里关闭 {option}，在根物体的 {director} 打开 {play}。",
+              component="`Controls > Studio Scene Controls`", option="`Run On Start`", director="`Playable Director`", play="`Play On Awake`")] if made.about.get("controls") else []),
         *([tr("这里的材质是给 URP 的。工程用的是内置渲染管线时，请在应用里直接发送到那个工程，材质和灯光会按它的管线来写。")] if made.project is None else []),
         tr("在层级窗口选中 {root}，打开 {window}，就能拖动时间：角色、特效、声音、镜头和界面各有自己的轨道，可以移动、拉长、替换。", root=f"`{made.about['names']['scene/scene']}`",
            window="`Window > Sequencing > Timeline`"),
@@ -119,6 +121,7 @@ class _Package:
         self.line = Timeline("timeline", self.guid("timeline.playable"), self.fps, self.length)
         self.cast: dict[str, tuple[dict[str, Any], Node, Instance, Model]] = {}
         self.held: dict[tuple, int] = {}
+        self.controls = unity_controls.Bindings(self.about)
 
     def guid(self, path: str) -> str:
         return unity_guid("scene", self.made.ident, path)
@@ -156,6 +159,9 @@ class _Package:
         self.group("Cameras", root, about["shots"], self.shot, [("Animator", "Animator", parts.animator())])
         self.group("Sounds", root, self.voices(), self.voice)
         self.group("Interfaces", root, about["interfaces"], self.interface)
+        if about.get("controls"):
+            fields = self.controls.fields(self)
+            file.object("controls", "Controls", root, [self.behaviour("input", "StudioSceneControls.cs", fields)])
         self.put("timeline.playable", self.line.bytes(), written_by_unity(MAIN))
         self.put(f"{NAME}.prefab", file.text(), parts.PREFAB)
         self.put(f"{NAME}.unity", self.level(root, title, surroundings), parts.OTHER)
@@ -174,6 +180,7 @@ class _Package:
         made, raw = self.models[row["id"]], self.made.raw[row["id"]]
         self.fbx(made, read_glb_bytes(raw), f"models/{row['node']}.fbx", f"models/{row['node']}", lambda index: 1)
         found, uses = tracks(raw, made), [actor["motion"] for actor in self.about["actors"] if actor["model"] == row["id"] and actor["motion"]]
+        uses.extend(self.controls.motions(row))
         for index in dict.fromkeys(motion["clip"] for motion in uses):
             title = self.motion(row, index)
             loops = any(motion["loop"] for motion in uses if motion["clip"] == index)
@@ -246,6 +253,7 @@ class _Package:
         lasts = self.lasts(row["start"], None) if design["endless"] else design["seconds"] + 1 / self.fps
         self.line.control(self.line.track("Control", f"effect {row['id']}", row["node"], group=line), f"effect {row['id']}", design["name"], self.seconds(row["start"]), max(lasts, 1 / self.fps),
                           made.inner(root, "GameObject"), shows=False)
+        self.controls.effects[row["id"]] = Ref(made.inner(root, "GameObject"))
 
     # --------------------------------------------------------------------------------------------------------- sounds
     def voices(self) -> list[list[dict[str, Any]]]:
@@ -308,7 +316,9 @@ class _Package:
         screen = next(one for one in part.screens if one["id"] == row["screen"])
         made = self.prefab.instance(f"interface {row['id']}", self.guid(f"{folder}/{screen['path']}"), group, root=SCREEN[:2], name=row["node"],
                                     changes=[(SCREEN[0], "m_IsActive", 0), (SCREEN[2], "m_PanelSettings", Ref(MAIN, panel, 2))])
-        track = self.line.track("Activation", f"interface {row['id']}", row["node"], group=line, moves=made.inner(SCREEN[0], "GameObject"))
+        target = made.inner(SCREEN[0], "GameObject")
+        self.controls.screens[row["id"]] = Ref(target)
+        track = self.line.track("Activation", f"interface {row['id']}", row["node"], group=line, moves=target)
         self.line.shown(track, f"interface {row['id']}", row["name"], self.seconds(row["from"]), self.lasts(row["from"], row["to"]))
 
     # -------------------------------------------------------------------------------------------------------- the set
@@ -371,8 +381,11 @@ class _Package:
         file, director = Prefab("level"), self.prefab.component("scene", "director")
         file.put("RenderSettings", 2, surroundings)
         file.put("LightmapSettings", 3, parts.NOTHING_BAKED)
-        made = file.instance("scene", self.guid(f"{NAME}.prefab"), None, root=(root.object, root.transform), name=title, changes=[
-            (director, "m_InitialState", 1), (director, "m_WrapMode", 0), (self.prefab.id(f"shot {self.about['shots'][0]['id']}"), "m_IsActive", 1)])
+        playable = bool(self.about.get("controls"))
+        changes = [(director, "m_InitialState", int(not playable)), (director, "m_WrapMode", 0), (self.prefab.id(f"shot {self.about['shots'][0]['id']}"), "m_IsActive", 1)]
+        if playable:
+            changes.append((self.prefab.component("controls", "input"), "runOnStart", 1))
+        made = file.instance("scene", self.guid(f"{NAME}.prefab"), None, root=(root.object, root.transform), name=title, changes=changes)
         ears = file.object("listener", "Listener", None, [("listener", "AudioListener", {})])
         file.put("SceneRoots", 9223372036854775807, {"m_ObjectHideFlags": 0, "m_Roots": [Ref(made.at), Ref(ears.transform)]})
         return file.text()

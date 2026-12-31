@@ -11,6 +11,7 @@ from typing import Any, Iterable
 
 from ..formats import (EASES, SpecError, check, check_fields, choice, fail, fields_in_words, flag, group, integer, noting, number, real, ref,
                        rows, text, variant, vector, within, words)
+from ..i18n import tr
 from ..store import Problem
 from ..vfx.schema import CATEGORIES
 
@@ -261,13 +262,40 @@ SET = dict(
                 "models or simple bodies dealt out over the ground", least=0, optional=True),
 )
 
+KEYS = tuple("Key" + c for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ") + tuple("Digit" + c for c in "0123456789") + (
+    "Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight")
+BUTTONS = ("MouseLeft", "MouseRight", "MouseMiddle")
+CONTROL_ACTIONS = rows(dict(
+    key=choice(KEYS + BUTTONS, "physical input that plays this action"),
+    clipIndex=dict(ACTORS["fields"]["clipIndex"], optional=True),
+    itemIds=dict(SOUND_IDS, help="effect row ids moved with the player"),
+    interfaceIds=dict(SOUND_IDS, help="interface row ids timed to this action"),
+    audioIds=dict(SOUND_IDS, help="sound row ids timed to this action"),
+    actionFrom=integer(0, LONGEST, "first scene frame to play"),
+    actionTo=integer(1, LONGEST, "first scene frame after this action"),
+    actionSpeed=number(0.05, 20, "rate of the action, including effects and sound"),
+), None, "actions for this player", least=0, once="key")
+CONTROLS = group(dict(
+    actorId=ACTOR,
+    keys=group({key: choice(KEYS, "physical key") for key in ("forward", "backward", "left", "right")}, "movement relative to the camera"),
+    hudIds=dict(SOUND_IDS, help="interface row ids shown throughout play"),
+    players=rows(dict(
+        actorId=ACTOR,
+        idleClip=dict(ACTORS["fields"]["clipIndex"], optional=True), moveClip=dict(ACTORS["fields"]["clipIndex"], optional=True),
+        metresPerSecond=number(0, None, "speed of travel", "m/s"),
+        cameraPosition=metres(3, "camera relative to the player in world axes"),
+        cameraTarget=metres(3, "point of interest relative to the player in world axes"),
+        actions=CONTROL_ACTIONS,
+    ), None, "selectable players", least=1, once="actorId"),
+), "interactive playback and game controls, with actorId selecting the initial player", optional=True)
+
 FORMAT = dict(
     version=integer(VERSION, VERSION, ""),
     name=ROW["name"],
     fps=integer(1, 240, "of the whole scene", "frames per second"),
     frames=integer(1, LONGEST, "length of the scene", "frames"),
     frame=group(dict(width=integer(16, 8192, "", "px"), height=integer(16, 8192, "", "px")), "size of the picture; its shape decides what the shots show"),
-    actors=ACTORS, items=ITEMS, audioClips=AUDIO, audioCues=CUES, ui=UI, shots=SHOTS,
+    actors=ACTORS, items=ITEMS, audioClips=AUDIO, audioCues=CUES, ui=UI, shots=SHOTS, controls=CONTROLS,
     set=group(SET, "where the scene is"),
     customAssets=dict(type="designs", most=None, said="list", help="effects made in the app that are not in the library", optional=True),
 )
@@ -309,7 +337,7 @@ def _designs(value, spec, path, ctx):
 
 def _actor(value, spec, path, ctx):
     if not isinstance(value, str) or value not in ctx["actors"]:
-        fail(path, f"场景里没有角色 {value}")
+        fail(path, tr("场景里没有角色 {id}", id=value))
 
 
 def _focus(value, spec, path, ctx):
@@ -362,11 +390,56 @@ def problems(scene: Any) -> list[SpecError]:
         for shared in sorted(ctx["actors"] & ctx["items"]):
             found.append(SpecError("scene.items", f"{shared} 同时是角色和特效的 id"))
         _events(scene, found)
+        if "controls" in scene:
+            _control_problems(scene, ids, found)
         found.extend(rule_problems(scene))
         _seen(scene["ui"], found)
         _shots(scene, found)
         _set(scene["set"], found, "scene.set")
     return found
+
+
+def _control_problems(scene, ids, found):
+    control = scene["controls"]
+    keys = set(control["keys"].values())
+    if len(keys) != len(control["keys"]):
+        found.append(SpecError("scene.controls.keys", tr("移动按键不能重复")))
+    if control["actorId"] not in {p["actorId"] for p in control["players"]}:
+        found.append(SpecError("scene.controls.actorId", tr("没有对应的操控设置")))
+    hidden = {row["id"] for row in scene["items"] if not row["visible"]}
+
+    def links(at, values, part):
+        seen = set()
+        for index, ident in enumerate(values):
+            path = f"{at}[{index}]"
+            if ident not in ids[part]:
+                found.append(SpecError(path, tr("{part} 里没有编号为 {id} 的行。", part=part, id=ident)))
+            elif ident in seen:
+                found.append(SpecError(path, tr("重复引用了 {id}。", id=ident)))
+            elif part == "items" and ident in hidden:
+                found.append(SpecError(path, tr("特效 {id} 已隐藏。显示特效或解除按键绑定。", id=ident)))
+            seen.add(ident)
+
+    links("scene.controls.hudIds", control["hudIds"], "ui")
+    visible = {a["id"] for a in scene["actors"] if a["visible"]}
+    for i, player in enumerate(control["players"]):
+        path = f"scene.controls.players[{i}]"
+        if player["actorId"] not in visible:
+            found.append(SpecError(path + ".actorId", tr("操控的角色已隐藏")))
+        if player["cameraTarget"][::2] == player["cameraPosition"][::2]:
+            found.append(SpecError(path + ".cameraTarget", tr("相机缺少水平朝向")))
+        for j, action in enumerate(player["actions"]):
+            at = f"{path}.actions[{j}]"
+            if action["key"] in keys:
+                found.append(SpecError(at + ".key", tr("动作键和移动键冲突")))
+            if not action["actionFrom"] < action["actionTo"] <= scene["frames"]:
+                found.append(SpecError(at + ".actionTo", tr("动作的播放区间无效")))
+            for key, part in (("itemIds", "items"), ("interfaceIds", "ui"), ("audioIds", "audioClips")):
+                links(at + "." + key, action[key], part)
+            if set(action["interfaceIds"]) & set(control["hudIds"]):
+                found.append(SpecError(at + ".interfaceIds", tr("同一界面不能既常驻又由动作触发")))
+            if "clipIndex" not in action and not any(action[k] for k in ("itemIds", "interfaceIds", "audioIds")):
+                found.append(SpecError(at, tr("这个按键没有绑定内容")))
 
 
 def row_problems(row: Any, spec: dict[str, Any], path: str, actors: Iterable[str] = (), items: Iterable[str] = ()) -> list[SpecError]:

@@ -37,6 +37,7 @@ OLDEST = (4, 8)  # scenes are written as this version does
 ADDON = "addons/assetstudio_scene"
 RENDERER = "forward_plus"  # what Godot takes where a project names none
 ANIMATION = "scene"  # on the AnimationPlayer `Timeline`; studio_scene.gd plays it
+PLAYABLE = "game/playable.tscn"  # instances the same scene with its timeline stopped
 BEFORE, IN_STEP, AFTER_BONES, AFTER_HOLDS = -1, 1, 2, 3  # process_priority: the time line, 0 the motions, studio_scene.gd, what is held by bones, effects that look where it is
 SILENT = -80.0  # dB
 CURVE = 1.8 * 0.6  # Godot multiplies light by 1.8 before the curve that the app divides it by 0.6 before
@@ -78,7 +79,16 @@ def build(made: Scene, grant) -> dict[str, bytes | str | Path]:
 
 
 def usage(made: Scene) -> list[str]:
-    return [
+    play = []
+    if controls := made.about.get("controls"):
+        play.append(tr("运行 {path} 可操控角色。移动按键按前、后、左、右排列为 {keys}。场景根节点元数据 assetstudio_controls 保存键位和角色绑定。",
+                       path=f"`{PLAYABLE}`", keys=" · ".join(controls["keys"][way] for way in ("forward", "backward", "left", "right"))))
+        if len(controls["players"]) > 1:
+            play.append(tr("按 Tab 切换角色，也可以调用 select_player(actor_id) 指定要操控的角色。"))
+        for player in controls["players"]:
+            if player["actions"]:
+                play.append(tr("角色 {actor} 的动作键为 {keys}。", actor=player["actorId"], keys=" · ".join(one["key"] for one in player["actions"])))
+    return [*play,
         tr("Godot 4.8 以上，Forward+ 渲染器 · 打开 {scene} 就能看到整个场景：模型、灯光、天空、相机、特效和界面都是独立的节点。", scene=f"`{NAME}.tscn`"),
         tr("选中节点 {timeline}，打开动画面板里的 {animation}，就能拖动时间：动作、特效、声音、镜头和界面各有一条轨道，可以移动和修改。", timeline="`Timeline`", animation=f"`{ANIMATION}`"),
         tr("放进自己的关卡时，实例化这个场景，再调用 {play}；播完会发出 {finished}，{stop} 会收起它的镜头、特效、声音和界面。要用关卡自己的天空和灯光，关掉根节点的 {set}。",
@@ -108,6 +118,8 @@ def project(made: Scene) -> dict[str, str]:
     """What makes a project of its own out of it. `{scene}`: the folder of the scene."""
     width, height = made.about["width"], made.about["height"]
     shown = min(1.0, 1280 / width, 720 / height)
+    playable = bool(made.about.get("controls"))
+    entry = PLAYABLE if playable else f"{NAME}.tscn"
     return {
         "project.godot": "\n".join([
             "config_version=5", "", "[application]", "", f"config/name={json.dumps(made.title, ensure_ascii=False)}", 'run/main_scene="res://main.tscn"',
@@ -117,8 +129,8 @@ def project(made: Scene) -> dict[str, str]:
             "textures/default_filters/anisotropic_filtering_level=3", "lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3",
             "lights_and_shadows/positional_shadow/soft_shadow_filter_quality=3", ""]),
         "main.tscn": "\n".join([
-            "[gd_scene format=3]", "", f'[ext_resource type="PackedScene" path="{{scene}}/{NAME}.tscn" id="1"]', "", '[node name="Main" type="Node"]', "",
-            '[node name="Scene" parent="." instance=ExtResource("1")]', "auto_play = true", ""]),
+            "[gd_scene format=3]", "", f'[ext_resource type="PackedScene" path="{{scene}}/{entry}" id="1"]', "", '[node name="Main" type="Node"]', "",
+            '[node name="Scene" parent="." instance=ExtResource("1")]', *([] if playable else ["auto_play = true"]), ""]),
     }
 
 
@@ -194,6 +206,7 @@ class _Package:
         self.tracks, self.names = _Tracks(), Names(self.about["names"])
         self.models = {row["id"]: row for row in self.about["models"]}
         self.places: dict[str, str] = {}  # the files of the models
+        self.original_clips: dict[str, list[str]] = {}
         self.holds: dict[str, dict[tuple, Item]] = {}  # by actor: what goes along with it
 
     def seconds(self, frame: float) -> float:
@@ -210,9 +223,41 @@ class _Package:
             self.set(), self.group("Cast", [self.actor(row) for row in self.about["actors"]]), self.group("Effects", [self.effect(row) for row in self.about["effects"]]), self.group("Sounds", self.sounds(), "Node"),
             self.group("Cameras", [self.camera(row) for row in self.about["shots"]]), self.group("Interfaces", self.interfaces(), "Node"), self.corners()) if part]
         self.files["timeline.tres"] = resource("timeline.tres", _library({ANIMATION: self.tracks.animation(self.length, 1 / self.fps)}))
+        if controls := self.about.get("controls"):
+            self.playable(root, controls)
         self.files[f"{NAME}.tscn"] = scene(f"{NAME}.tscn", root, {})
         self.about["names"] = self.names.all
         return self.files
+
+    def playable(self, root: Item, controls: dict[str, Any]) -> None:
+        """Resolve authoring ids once. Keep the timeline and all of its nodes in the original scene.
+
+        Store bindings there as typed metadata so NodePaths and AudioStreams survive a Godot export,
+        even when the editor omits the raw manifest. Only the wrapper takes over input and the camera.
+        """
+        players = {player["actorId"] for player in controls["players"]}
+        actors = {}
+        for row in self.about["actors"]:
+            if row["id"] not in players:
+                continue
+            route = f"Cast/{row['node']}"
+            link = {"path": path(route), "start": row["start"], "motion": row["motion"]}
+            if row["motion"]:
+                link.update(player=path(f"{route}/{row['node']}"), clips=self.original_clips[row["model"]])
+            actors[row["id"]] = link
+        effects = {row["id"]: {"path": path(f"Effects/{row['node']}"), "start": row["start"], "end": row["end"]}
+                   for row in self.about["effects"]}
+        screens = {row["id"]: {"path": path(f"Interfaces/{row['node']}"), "from": row["from"], "to": row["to"]}
+                   for row in self.about["interfaces"]}
+        takes = {row["id"]: File(f"sounds/{row['node']}.wav", "AudioStream") for row in self.about["takes"]}
+        voices = {row["id"]: {"stream": takes[row["take"]], "start": row["start"], "seconds": row["seconds"],
+                              "volume": row["volume"], "muted": row["muted"]} for row in self.about["sounds"]}
+        root.props["metadata/assetstudio_controls"] = controls
+        root.props["metadata/assetstudio_bindings"] = {"fps": self.fps, "actors": actors, "effects": effects, "screens": screens, "voices": voices}
+        play = Item("Node3D", "Playable", {"script": self.script("studio_playable"), "process_priority": BEFORE - 1}, [
+            Item("Node3D", "Stage", scene=File(f"{NAME}.tscn", "PackedScene")), Item("Camera3D", "Follow", {"current": True})])
+        # The regular scene's file name is determined when the bundle is placed in a project.
+        self.files[PLAYABLE] = scene(PLAYABLE, play, {}).decode("utf-8")
 
     @staticmethod
     def group(title: str, parts: list[Item], kind: str = "Node3D") -> Item | None:
@@ -234,6 +279,7 @@ class _Package:
         about = self.models[asset]
         uses = {use for row in self.about["actors"] if row["model"] == asset and row["motion"] for use in self.ways(row)}
         whole, ways = clip_names(about["clips"], uses)
+        self.original_clips[asset] = whole
         kept = {title: (clip, (1, False)) for clip, title in enumerate(whole)} if uses else {}
         played = {title: use for use, title in ways.items() if title not in kept}
         # Godot reads the settings of a file only when it is new, so a file with other clips that go round is another file.

@@ -26,6 +26,8 @@ by itself. What is wrong with the scene is an error here, before an export is au
                  of: the row and its sound that brings it, null for one that a person put there
     documents  [{id, node, name, screens [id]}]                        interface projects
     interfaces [{id, node, name, document, screen, from, to, order}]   the higher order covers the lower
+    controls   optional. Physical keys and selected players use scene row ids and original model clip indices.
+               An action plays [actionFrom, actionTo) in scene frames, at actionSpeed times the timeline rate.
     shots      [{id, node, name, from, to, cut, sensor, fStop}]        cut: jumps to this shot, else it goes on from the last one
     camera     {position [3 numbers a frame], rotation [4], fov [1], focus [1], near, far}   looks along its -z, fov is the
                  height of the picture in degrees, focus metres. Between frames it goes over evenly, except into a cut
@@ -126,10 +128,47 @@ def gathered(store: Store, scene: dict[str, Any], target: str, *, ident: str, ti
         "set": {**said, "lights": [{**light, "node": names.of("light", light["id"], light["id"])} for light in said["lights"]]},
         "light": 1 / (1.2 * 2 ** said["finish"]["exposure"]), "leftOut": left_out, "names": names.all,
     }
+    if "controls" in scene:
+        if target in ("godot", "unity"):
+            _check_controls(scene["controls"], about)
+            about["controls"] = scene["controls"]
+        else:
+            notes.append(tr("此引擎导出导演时间轴，不包含交互控制。"))
     return Scene(target, ident, title, about, raw, waves, effects, documents, built, around, bake_items, [*notes, *said["notes"]], track["findings"], store, project)
 
 
 # ------------------------------------------------------------------------------------------------------------ the parts
+def _check_controls(controls, about):
+    """Check the actual export, after exclusions, clip lookup and effect durations are known."""
+    counts = {m["id"]: len(m["clips"]) for m in about["models"]}
+    available = {actor["id"]: counts[actor["model"]] for actor in about["actors"] if actor["visible"]}
+    windows = {
+        "itemIds": {row["id"]: (row["start"], row["end"]) for row in about["effects"]},
+        "interfaceIds": {row["id"]: (row["from"], row["to"]) for row in about["interfaces"]},
+        "audioIds": {row["id"]: (row["start"], row["start"] + row["seconds"] * about["fps"]) for row in about["sounds"]},
+    }
+
+    def require(ids, rows, action=None):
+        for ident in ids:
+            if ident not in rows:
+                raise Problem(422, tr("导出场景缺少操控绑定的行 {id}。", id=ident), code="SCENE_CONTROL_BINDING")
+            if action:
+                start, end = rows[ident]
+                if start >= action["actionTo"] or (end is not None and end <= action["actionFrom"]):
+                    raise Problem(422, tr("行 {id} 与按键 {key} 的播放区间没有重叠。", id=ident, key=action["key"]), code="SCENE_CONTROL_BINDING")
+
+    require(controls["hudIds"], windows["interfaceIds"])
+    for player in controls["players"]:
+        actor = player["actorId"]
+        require([actor], available)
+        for clip in [player.get("idleClip"), player.get("moveClip"), *(a.get("clipIndex") for a in player["actions"])]:
+            if clip is not None and not 0 <= clip < available[actor]:
+                raise Problem(422, tr("所选动作序号 {index} 不存在。", index=clip), extra={"actorId": actor})
+        for action in player["actions"]:
+            for key, rows in windows.items():
+                require(action[key], rows, action)
+
+
 def _models(store: Store, actors: list[dict[str, Any]], names: Names) -> tuple[list[dict[str, Any]], dict[str, bytes]]:
     models, raw = [], {}
     for actor in actors:

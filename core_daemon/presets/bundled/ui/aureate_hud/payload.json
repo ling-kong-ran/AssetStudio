@@ -1,0 +1,1190 @@
+{
+  "version": 2,
+  "name": "熔岩巨剑 · 战斗界面",
+  "colors": {
+    "amber": "#F29E38",
+    "hot": "#FFDCAE",
+    "ivory": "#EDE5DA",
+    "linen": "#B4A99C",
+    "muted": "#9B9085",
+    "track": "#EDE5DA1F",
+    "vermilion": "#E2572B"
+  },
+  "numbers": {},
+  "fonts": {},
+  "texts": {},
+  "textStyles": {
+    "level": {
+      "size": 28,
+      "weight": 600,
+      "spacing": 0,
+      "lineHeight": 1.12
+    },
+    "percent": {
+      "size": 17,
+      "weight": 600,
+      "spacing": 2,
+      "lineHeight": 1.12
+    },
+    "north": {
+      "size": 15,
+      "weight": 500,
+      "spacing": 0,
+      "lineHeight": 1.12
+    },
+    "key": {
+      "size": 14,
+      "weight": 500,
+      "spacing": 0,
+      "lineHeight": 1.12
+    }
+  },
+  "components": [],
+  "artboards": [
+    {
+      "id": "hud",
+      "name": "熔岩巨剑 · 战斗界面",
+      "x": 0,
+      "y": 0,
+      "width": 1920,
+      "height": 1080,
+      "root": {
+        "id": "screen",
+        "type": "box",
+        "name": "全屏界面",
+        "layout": "stack",
+        "width": "fill",
+        "height": "fill",
+        "children": [
+          {
+            "id": "player",
+            "name": "角色状态",
+            "type": "box",
+            "width": 493.594,
+            "height": 90.0,
+            "place": {
+              "dx": 99.844,
+              "dy": 129.375
+            },
+            "layout": "stack",
+            "children": [
+              {
+                "id": "levelDisk",
+                "name": "等级底盘",
+                "type": "box",
+                "width": 87.75,
+                "height": 87.75,
+                "place": {
+                  "dx": 1.125,
+                  "dy": 1.125
+                },
+                "fill": "#14110FE6",
+                "radius": 45.0
+              },
+              {
+                "id": "levelRing",
+                "name": "等级进度环",
+                "type": "vector",
+                "width": 90.0,
+                "height": 90.0,
+                "place": {
+                  "dx": 0.0,
+                  "dy": 0.0
+                },
+                "view": [
+                  64,
+                  64
+                ],
+                "paths": [
+                  {
+                    "d": "M32 3 A29 29 0 1 1 31.998 3",
+                    "stroke": {
+                      "color": "#EDE5DA29",
+                      "width": 6
+                    }
+                  },
+                  {
+                    "d": "M32 3 A29 29 0 1 1 3.514 37.434",
+                    "stroke": {
+                      "color": "$amber",
+                      "width": 6
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "level",
+                "name": "等级",
+                "type": "text",
+                "width": 73.125,
+                "height": 35.156,
+                "place": {
+                  "dx": 8.438,
+                  "dy": 29.053
+                },
+                "text": "27",
+                "style": "level",
+                "color": "$ivory",
+                "align": "center",
+                "code": "Level"
+              },
+              {
+                "id": "hpTrack",
+                "name": "生命底槽",
+                "type": "vector",
+                "width": 383.906,
+                "height": 14.062,
+                "place": {
+                  "dx": 109.688,
+                  "dy": 30.234
+                },
+                "view": [
+                  273,
+                  10
+                ],
+                "paths": [
+                  {
+                    "d": "M0 0 H273 L265 10 H0Z",
+                    "fill": "$track"
+                  }
+                ]
+              },
+              {
+                "id": "hp",
+                "name": "生命值",
+                "type": "control",
+                "width": 383.906,
+                "height": 14.062,
+                "place": {
+                  "dx": 109.688,
+                  "dy": 30.234
+                },
+                "role": "progress",
+                "range": [
+                  0,
+                  100
+                ],
+                "value": 78,
+                "bar": {
+                  "fill": "$amber"
+                },
+                "track": {
+                  "fill": "#00000000"
+                },
+                "code": "Health"
+              },
+              {
+                "id": "staminaTrack",
+                "name": "体力底槽",
+                "type": "vector",
+                "width": 276.469,
+                "height": 7.031,
+                "place": {
+                  "dx": 109.688,
+                  "dy": 54.141
+                },
+                "view": [
+                  196.6,
+                  5
+                ],
+                "paths": [
+                  {
+                    "d": "M0 0 H196.6 L188.6 5 H0Z",
+                    "fill": "$track"
+                  }
+                ]
+              },
+              {
+                "id": "stamina",
+                "name": "体力值",
+                "type": "control",
+                "width": 276.469,
+                "height": 7.031,
+                "place": {
+                  "dx": 109.688,
+                  "dy": 54.141
+                },
+                "role": "progress",
+                "range": [
+                  0,
+                  100
+                ],
+                "value": 55,
+                "bar": {
+                  "fill": "$linen"
+                },
+                "track": {
+                  "fill": "#00000000"
+                },
+                "code": "Stamina"
+              }
+            ]
+          },
+          {
+            "id": "boss",
+            "name": "首领状态",
+            "type": "box",
+            "width": 918.281,
+            "height": 70.312,
+            "place": {
+              "dx": 492.188,
+              "dy": 125.156
+            },
+            "layout": "stack",
+            "children": [
+              {
+                "id": "emblemLight",
+                "name": "徽记辉光",
+                "type": "box",
+                "width": 70.312,
+                "height": 70.312,
+                "place": {
+                  "dx": 0.0,
+                  "dy": 0.0
+                },
+                "fill": {
+                  "type": "radial",
+                  "stops": [
+                    [
+                      0,
+                      "#F29E388A"
+                    ],
+                    [
+                      0.5,
+                      "#F29E3816"
+                    ],
+                    [
+                      1,
+                      "#F29E3800"
+                    ]
+                  ]
+                },
+                "radius": 35.156
+              },
+              {
+                "id": "bossMark",
+                "name": "首领徽记",
+                "type": "vector",
+                "width": 23.906,
+                "height": 23.906,
+                "place": {
+                  "dx": 23.203,
+                  "dy": 23.203
+                },
+                "view": [
+                  17,
+                  17
+                ],
+                "paths": [
+                  {
+                    "d": "M8.5 0 L17 8.5 8.5 17 0 8.5Z",
+                    "fill": "$amber"
+                  }
+                ]
+              },
+              {
+                "id": "bossTrack",
+                "name": "首领血槽",
+                "type": "box",
+                "width": 800.859,
+                "height": 11.25,
+                "place": {
+                  "dx": 58.359,
+                  "dy": 29.531
+                },
+                "fill": "$track",
+                "stroke": {
+                  "color": "#EDE5DA29",
+                  "width": 1.406
+                }
+              },
+              {
+                "id": "bossHealth",
+                "name": "首领生命值",
+                "type": "control",
+                "width": 798.047,
+                "height": 8.438,
+                "place": {
+                  "dx": 59.766,
+                  "dy": 30.938
+                },
+                "role": "progress",
+                "range": [
+                  0,
+                  100
+                ],
+                "value": 68,
+                "bar": {
+                  "fill": "$vermilion"
+                },
+                "track": {
+                  "fill": "#00000000"
+                },
+                "code": "BossHealth"
+              },
+              {
+                "id": "bossReadout",
+                "name": "血量比例",
+                "type": "text",
+                "width": 47.812,
+                "height": 23.906,
+                "place": {
+                  "dx": 870.469,
+                  "dy": 26.156
+                },
+                "text": "68%",
+                "style": "percent",
+                "color": "$ivory",
+                "align": "start",
+                "code": "BossReadout"
+              }
+            ]
+          },
+          {
+            "id": "radar",
+            "name": "方位罗盘",
+            "type": "box",
+            "width": 210.938,
+            "height": 233.438,
+            "place": {
+              "dx": 1588.359,
+              "dy": 91.406
+            },
+            "layout": "stack",
+            "children": [
+              {
+                "id": "north",
+                "name": "朝北标志",
+                "type": "text",
+                "width": 39.375,
+                "height": 21.094,
+                "place": {
+                  "dx": 85.781,
+                  "dy": 4.219
+                },
+                "text": "N",
+                "style": "north",
+                "color": "$linen",
+                "align": "center"
+              },
+              {
+                "id": "bezel",
+                "name": "外环",
+                "type": "box",
+                "width": 209.531,
+                "height": 209.531,
+                "place": {
+                  "dx": 0.703,
+                  "dy": 23.906
+                },
+                "fill": "#14110F80",
+                "radius": 105.469,
+                "stroke": {
+                  "color": "#EDE5DA1F",
+                  "width": 1.406
+                }
+              },
+              {
+                "id": "mapFace",
+                "name": "刻度底盘",
+                "type": "box",
+                "width": 191.25,
+                "height": 191.25,
+                "place": {
+                  "dx": 9.844,
+                  "dy": 33.047
+                },
+                "fill": {
+                  "type": "radial",
+                  "stops": [
+                    [
+                      0,
+                      "#F29E3824"
+                    ],
+                    [
+                      0.62,
+                      "#14110FC7"
+                    ],
+                    [
+                      1,
+                      "#14110FC7"
+                    ]
+                  ]
+                },
+                "radius": 95.625,
+                "stroke": {
+                  "color": "#EDE5DA4D",
+                  "width": 1.406
+                }
+              },
+              {
+                "id": "spokes",
+                "name": "十二方位刻度线",
+                "type": "vector",
+                "width": 191.25,
+                "height": 191.25,
+                "place": {
+                  "dx": 9.844,
+                  "dy": 33.047
+                },
+                "view": [
+                  136,
+                  136
+                ],
+                "paths": [
+                  {
+                    "d": "M68 68 L68.000 1.000 L69.169 1.010 Z",
+                    "fill": "#EDE5DA1C"
+                  },
+                  {
+                    "d": "M68 68 L101.500 9.976 L102.508 10.570 Z",
+                    "fill": "#EDE5DA1C"
+                  },
+                  {
+                    "d": "M68 68 L126.024 34.500 L126.600 35.518 Z",
+                    "fill": "#EDE5DA1C"
+                  },
+                  {
+                    "d": "M68 68 L135.000 68.000 L134.990 69.169 Z",
+                    "fill": "#EDE5DA1C"
+                  },
+                  {
+                    "d": "M68 68 L126.024 101.500 L125.430 102.508 Z",
+                    "fill": "#EDE5DA1C"
+                  },
+                  {
+                    "d": "M68 68 L101.500 126.024 L100.482 126.600 Z",
+                    "fill": "#EDE5DA1C"
+                  },
+                  {
+                    "d": "M68 68 L68.000 135.000 L66.831 134.990 Z",
+                    "fill": "#EDE5DA1C"
+                  },
+                  {
+                    "d": "M68 68 L34.500 126.024 L33.492 125.430 Z",
+                    "fill": "#EDE5DA1C"
+                  },
+                  {
+                    "d": "M68 68 L9.976 101.500 L9.400 100.482 Z",
+                    "fill": "#EDE5DA1C"
+                  },
+                  {
+                    "d": "M68 68 L1.000 68.000 L1.010 66.831 Z",
+                    "fill": "#EDE5DA1C"
+                  },
+                  {
+                    "d": "M68 68 L9.976 34.500 L10.570 33.492 Z",
+                    "fill": "#EDE5DA1C"
+                  },
+                  {
+                    "d": "M68 68 L34.500 9.976 L35.518 9.400 Z",
+                    "fill": "#EDE5DA1C"
+                  }
+                ]
+              },
+              {
+                "id": "markerGold",
+                "name": "方位点 · 浅",
+                "type": "box",
+                "width": 8.438,
+                "height": 8.438,
+                "place": {
+                  "dx": 128.531,
+                  "dy": 90.422
+                },
+                "fill": "$ivory",
+                "radius": 4.219
+              },
+              {
+                "id": "markerRed",
+                "name": "方位点 · 赤",
+                "type": "box",
+                "width": 8.438,
+                "height": 8.438,
+                "place": {
+                  "dx": 67.078,
+                  "dy": 139.922
+                },
+                "fill": "$vermilion",
+                "radius": 4.219
+              },
+              {
+                "id": "heading",
+                "name": "角色朝向",
+                "type": "vector",
+                "width": 16.875,
+                "height": 15.469,
+                "place": {
+                  "dx": 100.125,
+                  "dy": 129.375
+                },
+                "view": [
+                  12,
+                  11
+                ],
+                "paths": [
+                  {
+                    "d": "M6 0 L12 11 H0Z",
+                    "fill": "$amber"
+                  }
+                ],
+                "code": "Heading"
+              }
+            ]
+          },
+          {
+            "id": "quests",
+            "name": "任务进度",
+            "type": "box",
+            "width": 289.688,
+            "height": 74.531,
+            "place": {
+              "dx": 1532.812,
+              "dy": 324.844
+            },
+            "layout": "stack",
+            "children": [
+              {
+                "id": "quest0",
+                "name": "任务 1",
+                "type": "box",
+                "width": 289.688,
+                "height": 16.875,
+                "place": {
+                  "dx": 0.0,
+                  "dy": 0.0
+                },
+                "layout": "stack",
+                "children": [
+                  {
+                    "id": "status0",
+                    "name": "当前目标",
+                    "type": "box",
+                    "width": 15.469,
+                    "height": 15.469,
+                    "place": {
+                      "dx": 0.0,
+                      "dy": 0.0
+                    },
+                    "fill": "$amber"
+                  },
+                  {
+                    "id": "summary0",
+                    "name": "任务指示线",
+                    "type": "box",
+                    "width": 236.25,
+                    "height": 11.25,
+                    "place": {
+                      "dx": 28.125,
+                      "dy": 2.812
+                    },
+                    "fill": "#EDE5DA80"
+                  }
+                ]
+              },
+              {
+                "id": "quest1",
+                "name": "任务 2",
+                "type": "box",
+                "width": 289.688,
+                "height": 16.875,
+                "place": {
+                  "dx": 0.0,
+                  "dy": 28.125
+                },
+                "layout": "stack",
+                "children": [
+                  {
+                    "id": "status1",
+                    "name": "目标标记",
+                    "type": "box",
+                    "width": 15.469,
+                    "height": 15.469,
+                    "place": {
+                      "dx": 0.0,
+                      "dy": 0.0
+                    },
+                    "stroke": {
+                      "color": "$linen",
+                      "width": 2.109
+                    }
+                  },
+                  {
+                    "id": "summary1",
+                    "name": "任务指示线",
+                    "type": "box",
+                    "width": 184.219,
+                    "height": 11.25,
+                    "place": {
+                      "dx": 28.125,
+                      "dy": 2.812
+                    },
+                    "fill": "#EDE5DA42"
+                  }
+                ]
+              },
+              {
+                "id": "quest2",
+                "name": "任务 3",
+                "type": "box",
+                "width": 289.688,
+                "height": 16.875,
+                "place": {
+                  "dx": 0.0,
+                  "dy": 56.25
+                },
+                "layout": "stack",
+                "children": [
+                  {
+                    "id": "status2",
+                    "name": "目标标记",
+                    "type": "box",
+                    "width": 15.469,
+                    "height": 15.469,
+                    "place": {
+                      "dx": 0.0,
+                      "dy": 0.0
+                    },
+                    "stroke": {
+                      "color": "$linen",
+                      "width": 2.109
+                    }
+                  },
+                  {
+                    "id": "summary2",
+                    "name": "任务指示线",
+                    "type": "box",
+                    "width": 213.75,
+                    "height": 11.25,
+                    "place": {
+                      "dx": 28.125,
+                      "dy": 2.812
+                    },
+                    "fill": "#EDE5DA42"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "skills",
+            "name": "快捷技能栏",
+            "type": "box",
+            "width": 478.125,
+            "height": 84.375,
+            "place": {
+              "dx": 718.594,
+              "dy": 930.938
+            },
+            "layout": "stack",
+            "children": [
+              {
+                "id": "skill1",
+                "name": "技能 1",
+                "type": "control",
+                "width": 84.375,
+                "height": 84.375,
+                "place": {
+                  "dx": 0.0,
+                  "dy": 0.0
+                },
+                "role": "button",
+                "code": "Skill1",
+                "layout": "stack",
+                "children": [
+                  {
+                    "id": "frame1",
+                    "name": "切角底框",
+                    "type": "vector",
+                    "width": 84.375,
+                    "height": 84.375,
+                    "place": {
+                      "dx": 0.0,
+                      "dy": 0.0
+                    },
+                    "view": [
+                      60,
+                      60
+                    ],
+                    "paths": [
+                      {
+                        "d": "M10 0H60V50L50 60H0V10Z",
+                        "fill": "#F29E3833"
+                      },
+                      {
+                        "d": "M10 .7 H59.3 V50 M50 59.3 H.7 V10",
+                        "stroke": {
+                          "color": "$amber",
+                          "width": 1.4
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "glyph1",
+                    "name": "技能图形",
+                    "type": "vector",
+                    "width": 33.75,
+                    "height": 33.75,
+                    "place": {
+                      "dx": 25.312,
+                      "dy": 25.312
+                    },
+                    "view": [
+                      24,
+                      24
+                    ],
+                    "paths": [
+                      {
+                        "d": "M0 21.4 L21.4 0 H24 V2.6 L2.6 24 H0Z",
+                        "fill": "$hot"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "key1",
+                    "name": "键位",
+                    "type": "text",
+                    "width": 19.688,
+                    "height": 21.094,
+                    "place": {
+                      "dx": 8.438,
+                      "dy": 59.062
+                    },
+                    "text": "1",
+                    "style": "key",
+                    "color": "$linen",
+                    "align": "start"
+                  }
+                ],
+                "states": {
+                  "focused": {
+                    "scale": 1.07,
+                    "stroke": {
+                      "width": 2,
+                      "color": "$hot"
+                    }
+                  },
+                  "pressed": {
+                    "scale": 0.95
+                  },
+                  "hover": {
+                    "scale": 1.04
+                  }
+                }
+              },
+              {
+                "id": "skill2",
+                "name": "技能 2",
+                "type": "control",
+                "width": 84.375,
+                "height": 84.375,
+                "place": {
+                  "dx": 98.438,
+                  "dy": 0.0
+                },
+                "role": "button",
+                "code": "Skill2",
+                "layout": "stack",
+                "children": [
+                  {
+                    "id": "frame2",
+                    "name": "切角底框",
+                    "type": "vector",
+                    "width": 84.375,
+                    "height": 84.375,
+                    "place": {
+                      "dx": 0.0,
+                      "dy": 0.0
+                    },
+                    "view": [
+                      60,
+                      60
+                    ],
+                    "paths": [
+                      {
+                        "d": "M10 0H60V50L50 60H0V10Z",
+                        "fill": "#14110FB8"
+                      },
+                      {
+                        "d": "M10 .7 H59.3 V50 M50 59.3 H.7 V10",
+                        "stroke": {
+                          "color": "#EDE5DA4D",
+                          "width": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "glyph2",
+                    "name": "技能图形",
+                    "type": "vector",
+                    "width": 33.75,
+                    "height": 33.75,
+                    "place": {
+                      "dx": 25.312,
+                      "dy": 25.312
+                    },
+                    "view": [
+                      24,
+                      24
+                    ],
+                    "paths": [
+                      {
+                        "d": "M12 1 A11 11 0 1 0 12 23 A11 11 0 1 0 12 1Z",
+                        "stroke": {
+                          "color": "$ivory",
+                          "width": 2
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "key2",
+                    "name": "键位",
+                    "type": "text",
+                    "width": 19.688,
+                    "height": 21.094,
+                    "place": {
+                      "dx": 8.438,
+                      "dy": 59.062
+                    },
+                    "text": "2",
+                    "style": "key",
+                    "color": "$linen",
+                    "align": "start"
+                  }
+                ],
+                "states": {
+                  "focused": {
+                    "scale": 1.07,
+                    "stroke": {
+                      "width": 2,
+                      "color": "$hot"
+                    }
+                  },
+                  "pressed": {
+                    "scale": 0.95
+                  },
+                  "hover": {
+                    "scale": 1.04
+                  }
+                }
+              },
+              {
+                "id": "skill3",
+                "name": "技能 3",
+                "type": "control",
+                "width": 84.375,
+                "height": 84.375,
+                "place": {
+                  "dx": 196.875,
+                  "dy": 0.0
+                },
+                "role": "button",
+                "code": "Skill3",
+                "layout": "stack",
+                "children": [
+                  {
+                    "id": "frame3",
+                    "name": "切角底框",
+                    "type": "vector",
+                    "width": 84.375,
+                    "height": 84.375,
+                    "place": {
+                      "dx": 0.0,
+                      "dy": 0.0
+                    },
+                    "view": [
+                      60,
+                      60
+                    ],
+                    "paths": [
+                      {
+                        "d": "M10 0H60V50L50 60H0V10Z",
+                        "fill": "#14110FB8"
+                      },
+                      {
+                        "d": "M10 .7 H59.3 V50 M50 59.3 H.7 V10",
+                        "stroke": {
+                          "color": "#EDE5DA4D",
+                          "width": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "glyph3",
+                    "name": "技能图形",
+                    "type": "vector",
+                    "width": 33.75,
+                    "height": 33.75,
+                    "place": {
+                      "dx": 25.312,
+                      "dy": 25.312
+                    },
+                    "view": [
+                      24,
+                      24
+                    ],
+                    "paths": [
+                      {
+                        "d": "M12 0 L24 24 H0Z",
+                        "fill": "$ivory"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "key3",
+                    "name": "键位",
+                    "type": "text",
+                    "width": 19.688,
+                    "height": 21.094,
+                    "place": {
+                      "dx": 8.438,
+                      "dy": 59.062
+                    },
+                    "text": "3",
+                    "style": "key",
+                    "color": "$linen",
+                    "align": "start"
+                  },
+                  {
+                    "id": "cooldown",
+                    "name": "冷却遮罩",
+                    "type": "vector",
+                    "width": 84.375,
+                    "height": 84.375,
+                    "place": {
+                      "dx": 0.0,
+                      "dy": 0.0
+                    },
+                    "view": [
+                      60,
+                      60
+                    ],
+                    "paths": [
+                      {
+                        "d": "M30 30V0H60V50L50 60H0V54.82Z",
+                        "fill": "#060504C7"
+                      }
+                    ]
+                  }
+                ],
+                "states": {
+                  "focused": {
+                    "scale": 1.07,
+                    "stroke": {
+                      "width": 2,
+                      "color": "$hot"
+                    }
+                  },
+                  "pressed": {
+                    "scale": 0.95
+                  },
+                  "hover": {
+                    "scale": 1.04
+                  }
+                }
+              },
+              {
+                "id": "skill4",
+                "name": "技能 4",
+                "type": "control",
+                "width": 84.375,
+                "height": 84.375,
+                "place": {
+                  "dx": 295.312,
+                  "dy": 0.0
+                },
+                "role": "button",
+                "code": "Skill4",
+                "layout": "stack",
+                "children": [
+                  {
+                    "id": "frame4",
+                    "name": "切角底框",
+                    "type": "vector",
+                    "width": 84.375,
+                    "height": 84.375,
+                    "place": {
+                      "dx": 0.0,
+                      "dy": 0.0
+                    },
+                    "view": [
+                      60,
+                      60
+                    ],
+                    "paths": [
+                      {
+                        "d": "M10 0H60V50L50 60H0V10Z",
+                        "fill": "#14110FB8"
+                      },
+                      {
+                        "d": "M10 .7 H59.3 V50 M50 59.3 H.7 V10",
+                        "stroke": {
+                          "color": "#EDE5DA4D",
+                          "width": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "glyph4",
+                    "name": "技能图形",
+                    "type": "vector",
+                    "width": 33.75,
+                    "height": 33.75,
+                    "place": {
+                      "dx": 25.312,
+                      "dy": 25.312
+                    },
+                    "view": [
+                      24,
+                      24
+                    ],
+                    "paths": [
+                      {
+                        "d": "M12 0 L14.88 9.12 24 12 14.88 14.88 12 24 9.12 14.88 0 12 9.12 9.12Z",
+                        "fill": "$ivory"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "key4",
+                    "name": "键位",
+                    "type": "text",
+                    "width": 19.688,
+                    "height": 21.094,
+                    "place": {
+                      "dx": 8.438,
+                      "dy": 59.062
+                    },
+                    "text": "4",
+                    "style": "key",
+                    "color": "$linen",
+                    "align": "start"
+                  }
+                ],
+                "states": {
+                  "focused": {
+                    "scale": 1.07,
+                    "stroke": {
+                      "width": 2,
+                      "color": "$hot"
+                    }
+                  },
+                  "pressed": {
+                    "scale": 0.95
+                  },
+                  "hover": {
+                    "scale": 1.04
+                  }
+                }
+              },
+              {
+                "id": "skillQ",
+                "name": "技能 Q",
+                "type": "control",
+                "width": 84.375,
+                "height": 84.375,
+                "place": {
+                  "dx": 393.75,
+                  "dy": 0.0
+                },
+                "role": "button",
+                "code": "SkillQ",
+                "layout": "stack",
+                "children": [
+                  {
+                    "id": "frameQ",
+                    "name": "切角底框",
+                    "type": "vector",
+                    "width": 84.375,
+                    "height": 84.375,
+                    "place": {
+                      "dx": 0.0,
+                      "dy": 0.0
+                    },
+                    "view": [
+                      60,
+                      60
+                    ],
+                    "paths": [
+                      {
+                        "d": "M10 0H60V50L50 60H0V10Z",
+                        "fill": "#14110FB8"
+                      },
+                      {
+                        "d": "M10 .7 H59.3 V50 M50 59.3 H.7 V10",
+                        "stroke": {
+                          "color": "#EDE5DA4D",
+                          "width": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "glyphQ",
+                    "name": "技能图形",
+                    "type": "vector",
+                    "width": 47.812,
+                    "height": 47.812,
+                    "place": {
+                      "dx": 18.281,
+                      "dy": 18.281
+                    },
+                    "view": [
+                      34,
+                      34
+                    ],
+                    "paths": [
+                      {
+                        "d": "M17 1.5 L32.5 17 17 32.5 1.5 17Z",
+                        "stroke": {
+                          "color": "$muted",
+                          "width": 2
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "keyQ",
+                    "name": "键位",
+                    "type": "text",
+                    "width": 19.688,
+                    "height": 21.094,
+                    "place": {
+                      "dx": 8.438,
+                      "dy": 59.062
+                    },
+                    "text": "Q",
+                    "style": "key",
+                    "color": "$linen",
+                    "align": "start"
+                  }
+                ],
+                "states": {
+                  "focused": {
+                    "scale": 1.07,
+                    "stroke": {
+                      "width": 2,
+                      "color": "$hot"
+                    }
+                  },
+                  "pressed": {
+                    "scale": 0.95
+                  },
+                  "hover": {
+                    "scale": 1.04
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "target": 70.312
+    }
+  ]
+}

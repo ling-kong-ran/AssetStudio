@@ -1,0 +1,149 @@
+{
+  "slug": "sun_fault",
+  "family": "vfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "鎏光 · 熔裂",
+      "description": "地表迸开一条熔金裂隙，七道分支依次点亮，逐渐冷却。",
+      "tags": [
+        "地裂",
+        "分叉",
+        "熔光"
+      ]
+    },
+    "zh-TW": {
+      "name": "鎏光 · 熔裂",
+      "description": "地表迸開一道熔金裂隙，七條分支依次點亮，逐漸冷卻。",
+      "tags": [
+        "地裂",
+        "分叉",
+        "熔光"
+      ]
+    },
+    "en": {
+      "name": "Molten Fault",
+      "description": "A molten seam splits the ground. Seven branches flare in sequence, then cool.",
+      "tags": [
+        "Fissure",
+        "Branches",
+        "Glow"
+      ]
+    },
+    "ja": {
+      "name": "金光の地裂",
+      "description": "地を割る溶金の裂け目から七本の枝が順に光り、冷えていく。",
+      "tags": [
+        "地割れ",
+        "分岐",
+        "発光"
+      ]
+    },
+    "ko": {
+      "name": "용금 균열",
+      "description": "바닥을 가르는 금빛 균열에서 일곱 갈래가 차례로 빛나고 식어 갑니다.",
+      "tags": [
+        "균열",
+        "분기",
+        "발광"
+      ]
+    },
+    "de": {
+      "name": "Glühender Riss",
+      "description": "Sieben Verästelungen eines glühenden Bodenrisses leuchten nacheinander auf und kühlen ab.",
+      "tags": [
+        "Riss",
+        "Verzweigung",
+        "Glut"
+      ]
+    },
+    "fr": {
+      "name": "Faille en fusion",
+      "description": "Une faille dorée déchire le sol. Ses sept branches s’allument puis refroidissent.",
+      "tags": [
+        "Faille",
+        "Branches",
+        "Lueur"
+      ]
+    },
+    "es": {
+      "name": "Grieta fundida",
+      "description": "Una grieta de oro fundido abre el suelo. Sus siete ramas se encienden y se enfrían.",
+      "tags": [
+        "Grieta",
+        "Ramas",
+        "Brillo"
+      ]
+    },
+    "pt-BR": {
+      "name": "Fenda incandescente",
+      "description": "Uma fenda de ouro derretido corta o chão. Sete ramificações brilham e esfriam.",
+      "tags": [
+        "Fenda",
+        "Ramos",
+        "Brilho"
+      ]
+    },
+    "ru": {
+      "name": "Расплавленный разлом",
+      "description": "По земле бежит раскалённая трещина. Семь ответвлений вспыхивают и остывают.",
+      "tags": [
+        "Разлом",
+        "Ветви",
+        "Свечение"
+      ]
+    },
+    "it": {
+      "name": "Faglia incandescente",
+      "description": "Una spaccatura d’oro fuso solca il suolo. Sette diramazioni si accendono e si raffreddano.",
+      "tags": [
+        "Faglia",
+        "Rami",
+        "Bagliore"
+      ]
+    },
+    "tr": {
+      "name": "Erimiş Yarık",
+      "description": "Zeminde altın bir yarık açılır. Yedi kol sırayla parlar ve soğur.",
+      "tags": [
+        "Yarık",
+        "Dal",
+        "Işıma"
+      ]
+    },
+    "pl": {
+      "name": "Rozżarzona szczelina",
+      "description": "Przez ziemię biegnie złota szczelina. Jej siedem odnóg kolejno rozbłyska i stygnie.",
+      "tags": [
+        "Szczelina",
+        "Odnogi",
+        "Blask"
+      ]
+    }
+  },
+  "meta": {
+    "category": "战斗特效",
+    "tags": [
+      "地裂",
+      "分叉",
+      "熔光"
+    ],
+    "color": "#FFAA40",
+    "phases": [
+      {
+        "id": "strike",
+        "frames": 90,
+        "loop": false
+      }
+    ],
+    "markers": [
+      "impact"
+    ],
+    "points": [],
+    "bodies": []
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

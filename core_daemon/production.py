@@ -1738,6 +1738,13 @@ async def save_scene_endpoint(body: UnifiedSceneSaveRequest, request: Request) -
     return {"ok": True, "scene": saved}
 
 
+@router.post("/scenes/examples/{asset_id}")
+async def open_scene_example(request: Request, asset_id: str) -> dict[str, Any]:
+    from .scene_design import examples
+    saved = await run_in_threadpool(examples.open_example, _get_store(request), asset_id)
+    return {"id": saved["id"]}
+
+
 @router.post("/scenes/convert")
 async def convert_scene_endpoint(body: SceneRequest, request: Request) -> dict[str, Any]:
     """A scene of an older format, from a file or the browser, in the format of today. Nothing is stored. `unread`:

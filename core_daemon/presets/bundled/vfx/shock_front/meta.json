@@ -1,0 +1,149 @@
+{
+  "slug": "shock_front",
+  "family": "vfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "鎏光 · 破空",
+      "description": "落点闪光向外推开两道金色光环。",
+      "tags": [
+        "冲击波",
+        "闪光",
+        "扩散"
+      ]
+    },
+    "zh-TW": {
+      "name": "鎏光 · 破空",
+      "description": "落點閃光向外推開兩道金色光環。",
+      "tags": [
+        "衝擊波",
+        "閃光",
+        "擴散"
+      ]
+    },
+    "en": {
+      "name": "Gilded Shockfront",
+      "description": "A flash at the point of impact sends out two golden rings.",
+      "tags": [
+        "Shockwave",
+        "Flash",
+        "Rings"
+      ]
+    },
+    "ja": {
+      "name": "金光・衝波",
+      "description": "着弾点の光から金色の輪が二重に広がる。",
+      "tags": [
+        "衝撃波",
+        "閃光",
+        "光輪"
+      ]
+    },
+    "ko": {
+      "name": "금빛 충격파",
+      "description": "충돌 지점에서 섬광과 함께 두 개의 금빛 고리가 퍼진다.",
+      "tags": [
+        "충격파",
+        "섬광",
+        "고리"
+      ]
+    },
+    "de": {
+      "name": "Goldene Druckwelle",
+      "description": "Am Einschlag breiten sich aus einem Blitz zwei goldene Ringe aus.",
+      "tags": [
+        "Druckwelle",
+        "Blitz",
+        "Ringe"
+      ]
+    },
+    "fr": {
+      "name": "Onde dorée",
+      "description": "Deux anneaux dorés se propagent depuis le flash de l’impact.",
+      "tags": [
+        "Onde de choc",
+        "Éclair",
+        "Anneaux"
+      ]
+    },
+    "es": {
+      "name": "Onda dorada",
+      "description": "Un destello en el impacto expande dos anillos dorados.",
+      "tags": [
+        "Onda expansiva",
+        "Destello",
+        "Anillos"
+      ]
+    },
+    "pt-BR": {
+      "name": "Onda dourada",
+      "description": "Dois anéis dourados se expandem a partir do clarão do impacto.",
+      "tags": [
+        "Onda de choque",
+        "Clarão",
+        "Anéis"
+      ]
+    },
+    "ru": {
+      "name": "Золотая волна",
+      "description": "От вспышки в точке удара расходятся два золотых кольца.",
+      "tags": [
+        "Ударная волна",
+        "Вспышка",
+        "Кольца"
+      ]
+    },
+    "it": {
+      "name": "Onda dorata",
+      "description": "Due anelli dorati si allargano dal lampo dell’impatto.",
+      "tags": [
+        "Onda d’urto",
+        "Lampo",
+        "Anelli"
+      ]
+    },
+    "tr": {
+      "name": "Altın şok dalgası",
+      "description": "Darbe anındaki parlamadan iki altın halka yayılır.",
+      "tags": [
+        "Şok dalgası",
+        "Parlama",
+        "Halkalar"
+      ]
+    },
+    "pl": {
+      "name": "Złota fala",
+      "description": "Z rozbłysku w miejscu uderzenia rozchodzą się dwa złote pierścienie.",
+      "tags": [
+        "Fala uderzeniowa",
+        "Błysk",
+        "Pierścienie"
+      ]
+    }
+  },
+  "meta": {
+    "category": "战斗特效",
+    "tags": [
+      "冲击波",
+      "闪光",
+      "扩散"
+    ],
+    "color": "#FFAA40",
+    "phases": [
+      {
+        "id": "strike",
+        "frames": 90,
+        "loop": false
+      }
+    ],
+    "markers": [
+      "impact"
+    ],
+    "points": [],
+    "bodies": []
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

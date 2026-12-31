@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { presetName, presetDescription, usePresetList, type PresetEntry } from "./presets";
 import { skippedRowsText } from "./commandBus";
 import { Download, FolderOpen, Trash2, Upload, X } from "lucide-react";
 import { openContextMenu } from "./ContextMenu";
@@ -28,6 +29,7 @@ export function SceneDocumentDialog({
   onSceneChanged?: () => void;
 }) {
   const t = useT();
+  const examples = usePresetList<PresetEntry & { assetId: string; description: string }>("/production/presets?family=scene&bundledOnly=1");
   const showProjectName = useProjects().selectedProjectId === ALL_PROJECTS_ID;
   const ref = useRef<HTMLDialogElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -131,6 +133,19 @@ export function SceneDocumentDialog({
       ) : (
         <>
           <ul>
+            {examples.error && <li role="alert">{examples.error}</li>}
+            {examples.skipped && <li role="alert">{examples.skipped}</li>}
+            {examples.presets.map((sc) => (
+              <li key={sc.assetId}>
+                <button type="button" className="combo-open" disabled={busy} title={presetDescription(sc)}
+                  onClick={() => void open(studio.openExampleScene(sc.assetId), t("场景已打开"))}>
+                  <FolderOpen size={17} />
+                  <span>{presetName(sc)}</span>
+                  <span className="proj-row-badge">{t("内置场景")}</span>
+                  <small>{t("打开副本")}</small>
+                </button>
+              </li>
+            ))}
             {studio.savedScenes.map((sc) => (
               <li
                 key={sc.id}

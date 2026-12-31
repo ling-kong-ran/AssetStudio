@@ -83,6 +83,24 @@ export async function loadSet(about: BuiltSet, glb: ArrayBuffer, hdr: ArrayBuffe
   };
 }
 
+/** A second viewport needs its own graph, shader hooks and uniforms. Geometry, maps and sky remain owned by the source. */
+export function anotherView(source: LoadedSet): LoadedSet {
+  const model = source.model.clone(true);
+  const materials = new Map<THREE.Material, THREE.Material>();
+  const copy = (material: THREE.Material) => {
+    if (!materials.has(material)) materials.set(material, material.clone());
+    return materials.get(material)!;
+  };
+  model.traverse(node => {
+    if (!(node instanceof THREE.Mesh)) return;
+    node.material = Array.isArray(node.material) ? node.material.map(copy) : copy(node.material);
+  });
+  return { ...source, model, dispose() {
+    for (const material of materials.values()) material.dispose();
+    model.traverse(node => { if (node instanceof THREE.InstancedMesh) node.dispose(); });
+  } };
+}
+
 export function disposeTree(root: THREE.Object3D) {
   const parts = new Set<{ dispose(): void }>();
   root.traverse((o) => {

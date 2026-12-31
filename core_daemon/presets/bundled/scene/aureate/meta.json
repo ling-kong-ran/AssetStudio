@@ -1,0 +1,107 @@
+{
+  "slug": "aureate",
+  "family": "scene",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "鎏光 · 裂地",
+      "description": "可编辑的战斗场景，支持移动与攻击。",
+      "tags": [
+        "场景"
+      ]
+    },
+    "zh-TW": {
+      "name": "鎏光 · 裂地",
+      "description": "可编辑的战斗场景，支持移动与攻击。",
+      "tags": [
+        "场景"
+      ]
+    },
+    "en": {
+      "name": "Aureate · Earthshatter",
+      "description": "Editable combat scene with movement and attack controls.",
+      "tags": [
+        "Scene"
+      ]
+    },
+    "ja": {
+      "name": "Aureate · Earthshatter",
+      "description": "Editable combat scene with movement and attack controls.",
+      "tags": [
+        "Scene"
+      ]
+    },
+    "ko": {
+      "name": "Aureate · Earthshatter",
+      "description": "Editable combat scene with movement and attack controls.",
+      "tags": [
+        "Scene"
+      ]
+    },
+    "de": {
+      "name": "Aureate · Earthshatter",
+      "description": "Editable combat scene with movement and attack controls.",
+      "tags": [
+        "Scene"
+      ]
+    },
+    "fr": {
+      "name": "Aureate · Earthshatter",
+      "description": "Editable combat scene with movement and attack controls.",
+      "tags": [
+        "Scene"
+      ]
+    },
+    "es": {
+      "name": "Aureate · Earthshatter",
+      "description": "Editable combat scene with movement and attack controls.",
+      "tags": [
+        "Scene"
+      ]
+    },
+    "pt-BR": {
+      "name": "Aureate · Earthshatter",
+      "description": "Editable combat scene with movement and attack controls.",
+      "tags": [
+        "Scene"
+      ]
+    },
+    "ru": {
+      "name": "Aureate · Earthshatter",
+      "description": "Editable combat scene with movement and attack controls.",
+      "tags": [
+        "Scene"
+      ]
+    },
+    "it": {
+      "name": "Aureate · Earthshatter",
+      "description": "Editable combat scene with movement and attack controls.",
+      "tags": [
+        "Scene"
+      ]
+    },
+    "tr": {
+      "name": "Aureate · Earthshatter",
+      "description": "Editable combat scene with movement and attack controls.",
+      "tags": [
+        "Scene"
+      ]
+    },
+    "pl": {
+      "name": "Aureate · Earthshatter",
+      "description": "Editable combat scene with movement and attack controls.",
+      "tags": [
+        "Scene"
+      ]
+    }
+  },
+  "meta": {
+    "tags": [
+      "场景"
+    ]
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

@@ -91,7 +91,7 @@ class SceneAudioEngine {
   }
 
   /** What goes wrong with a sound is said with its clip. */
-  scheduleFromFrame(frame: number, fps: number, clips: SceneAudioClip[], onError?: (err: Error, clip?: SceneAudioClip) => void): void {
+  scheduleFromFrame(frame: number, fps: number, clips: SceneAudioClip[], onError?: (err: Error, clip?: SceneAudioClip) => void, rate = 1): void {
     this.stopTimeline();
     const mine = this.plays;
     const ctx = this.ensureContext();
@@ -111,9 +111,10 @@ class SceneAudioEngine {
       void this.loadBuffer(clip.url).then((buf) => {
         if (!buf || !this.ctx || mine !== this.plays) return;
         const elapsedSinceAnchor = Math.max(0, this.ctx.currentTime - anchorTime);
-        const nowPlayhead = playheadSec + elapsedSinceAnchor;
+        const nowPlayhead = playheadSec + elapsedSinceAnchor * rate;
         const src = this.ctx.createBufferSource();
         src.buffer = buf;
+        src.playbackRate.value = rate;
         const gain = this.ctx.createGain();
         gain.gain.value = Math.max(0, Math.min(1.5, clip.volume));
         src.connect(gain);
@@ -123,7 +124,7 @@ class SceneAudioEngine {
         };
         this.activeSources.add(src);
         if (startSec >= nowPlayhead) {
-          const delay = startSec - nowPlayhead;
+          const delay = (startSec - nowPlayhead) / rate;
           src.start(this.ctx.currentTime + delay, 0, clip.durationSec);
         } else {
           const offset = nowPlayhead - startSec;

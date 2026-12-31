@@ -1009,6 +1009,11 @@
       "core_daemon/data/game_budgets.json categories.label"
     ]
   },
+  "角色类": {
+    "sources": [
+      "core_daemon/model_library.MODEL_GROUPS"
+    ]
+  },
   "试渲染要在显卡上保存多重采样的颜色、深度和输出画面。宽高各增加一倍时，占用显存约为原来的四倍": {
     "sources": [
       "core_daemon/data/const.json limits.why"

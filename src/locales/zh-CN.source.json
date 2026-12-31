@@ -4902,6 +4902,12 @@
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
+  "修改键位": {
+    "text": "修改键位",
+    "files": [
+      "src/director/DirectorControls.tsx"
+    ]
+  },
   "修的程度": {
     "text": "修的程度",
     "files": [
@@ -5729,6 +5735,7 @@
       "src/App.tsx",
       "src/ConceptReview.tsx",
       "src/MotionExportModal.tsx",
+      "src/director/DirectorControls.tsx",
       "src/director/DirectorStage.tsx",
       "src/director/SoundFields.tsx",
       "src/materials/MaterialCenter.tsx",
@@ -5999,6 +6006,12 @@
     "text": "内置动作加入动作库后才能调校",
     "files": [
       "src/MotionStudio.tsx"
+    ]
+  },
+  "内置场景": {
+    "text": "内置场景",
+    "files": [
+      "src/SceneDialog.tsx"
     ]
   },
   "内置资产库": {
@@ -6367,6 +6380,12 @@
     "text": "切换本地 Agent 命令行或配置自有 API Key",
     "files": [
       "src/StudioAgentDrawer.tsx"
+    ]
+  },
+  "切换模型可分别设置动作。试玩时按 Tab 切换已绑定的模型。键位随场景保存。": {
+    "text": "切换模型可分别设置动作。试玩时按 Tab 切换已绑定的模型。键位随场景保存。",
+    "files": [
+      "src/director/DirectorControls.tsx"
     ]
   },
   "切换浅灰画布底色": {
@@ -7115,6 +7134,12 @@
       "src/vfx/ReviewStage.tsx"
     ]
   },
+  "前进": {
+    "text": "前进",
+    "files": [
+      "src/director/DirectorControls.tsx"
+    ]
+  },
   "剩余 {time}": {
     "text": "剩余 {time}",
     "params": [
@@ -7315,6 +7340,7 @@
     "files": [
       "src/AssetLibraryPanel.tsx",
       "src/StudioAgentDrawer.tsx",
+      "src/director/DirectorControls.tsx",
       "src/settings/DropsPane.tsx",
       "src/settings/FlowChannel.tsx",
       "src/settings/McpPane.tsx",
@@ -9015,6 +9041,12 @@
       "src/DopeSheet.tsx"
     ]
   },
+  "后退": {
+    "text": "后退",
+    "files": [
+      "src/director/DirectorControls.tsx"
+    ]
+  },
   "向 3D 建模 Agent 发送新建或修改指令": {
     "text": "向 3D 建模 Agent 发送新建或修改指令",
     "files": [
@@ -9067,6 +9099,7 @@
   "向右": {
     "text": "向右",
     "files": [
+      "src/director/DirectorControls.tsx",
       "src/scene/labels.ts",
       "src/uivector/labels.ts"
     ]
@@ -9092,6 +9125,7 @@
   "向左": {
     "text": "向左",
     "files": [
+      "src/director/DirectorControls.tsx",
       "src/uivector/labels.ts"
     ]
   },
@@ -10208,6 +10242,7 @@
   "场景载入失败。": {
     "text": "场景载入失败。",
     "files": [
+      "src/director/DirectorControls.tsx",
       "src/useStudio.ts"
     ]
   },
@@ -11904,6 +11939,12 @@
     ],
     "files": [
       "src/App.tsx"
+    ]
+  },
+  "导演台键位绑定": {
+    "text": "导演台键位绑定",
+    "files": [
+      "src/director/DirectorControls.tsx"
     ]
   },
   "寿命": {
@@ -14620,6 +14661,12 @@
       "src/sfx/SfxDrawers.tsx"
     ]
   },
+  "常驻界面": {
+    "text": "常驻界面",
+    "files": [
+      "src/director/DirectorControls.tsx"
+    ]
+  },
   "幅度": {
     "text": "幅度",
     "files": [
@@ -14745,6 +14792,7 @@
     "text": "应用",
     "files": [
       "src/DopeSheet.tsx",
+      "src/director/DirectorControls.tsx",
       "src/materials/MaterialCenter.tsx",
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
@@ -14780,6 +14828,12 @@
     "text": "应用实时动作风格与根运动调校",
     "files": [
       "src/MotionStudio.tsx"
+    ]
+  },
+  "应用并试玩": {
+    "text": "应用并试玩",
+    "files": [
+      "src/director/DirectorControls.tsx"
     ]
   },
   "应用托管安装": {
@@ -15569,6 +15623,7 @@
   "待机": {
     "text": "待机",
     "files": [
+      "src/director/DirectorControls.tsx",
       "src/motion/CharacterSet.tsx"
     ]
   },
@@ -16269,6 +16324,12 @@
     "text": "打开列表时没有在运行的工作流",
     "files": [
       "src/workflow/WorkflowTasks.tsx"
+    ]
+  },
+  "打开副本": {
+    "text": "打开副本",
+    "files": [
+      "src/SceneDialog.tsx"
     ]
   },
   "打开动作集": {
@@ -17133,6 +17194,12 @@
       "src/uivector/parts.ts"
     ]
   },
+  "按键重复，请为每个操作选择不同的按键。": {
+    "text": "按键重复，请为每个操作选择不同的按键。",
+    "files": [
+      "src/director/DirectorControls.tsx"
+    ]
+  },
   "按预算拓扑烘焙": {
     "text": "按预算拓扑烘焙",
     "files": [
@@ -17747,6 +17814,7 @@
     "text": "播放速度",
     "files": [
       "src/DopeSheet.tsx",
+      "src/director/DirectorControls.tsx",
       "src/sfx/labels.ts"
     ]
   },
@@ -17770,6 +17838,12 @@
       "src/director/useDirector.tsx",
       "src/sfx/SfxDialogs.tsx",
       "src/uivector/DeliverDialog.tsx"
+    ]
+  },
+  "操控模型": {
+    "text": "操控模型",
+    "files": [
+      "src/director/DirectorControls.tsx"
     ]
   },
   "支持 GLB、GLTF、FBX、OBJ、STL、PLY、USD / USDZ、DAE、BLEND。": {
@@ -18843,6 +18917,7 @@
   "无": {
     "text": "无",
     "files": [
+      "src/director/DirectorControls.tsx",
       "src/vfxFields.tsx"
     ]
   },
@@ -21157,6 +21232,12 @@
       "src/settings/EnvironmentPane.tsx"
     ]
   },
+  "检查动作的起止帧与播放速度。": {
+    "text": "检查动作的起止帧与播放速度。",
+    "files": [
+      "src/director/DirectorControls.tsx"
+    ]
+  },
   "检查发现": {
     "text": "检查发现",
     "files": [
@@ -21246,6 +21327,12 @@
     "text": "检查版本",
     "files": [
       "src/settings/EnvironmentPane.tsx"
+    ]
+  },
+  "检查绑定对象，常驻界面不能重复绑定。": {
+    "text": "检查绑定对象，常驻界面不能重复绑定。",
+    "files": [
+      "src/director/DirectorControls.tsx"
     ]
   },
   "检查结果": {
@@ -22962,6 +23049,12 @@
       "src/motion/MotionInspector.tsx"
     ]
   },
+  "添加动作绑定": {
+    "text": "添加动作绑定",
+    "files": [
+      "src/director/DirectorControls.tsx"
+    ]
+  },
   "添加图片文件": {
     "text": "添加图片文件",
     "files": [
@@ -23734,6 +23827,7 @@
     "files": [
       "src/StudioAgentDrawer.tsx",
       "src/director/DirectorAssets.tsx",
+      "src/director/DirectorControls.tsx",
       "src/director/DirectorInspector.tsx",
       "src/director/DirectorOutline.tsx",
       "src/director/DirectorTimeline.tsx",
@@ -24506,6 +24600,7 @@
   "界面": {
     "text": "界面",
     "files": [
+      "src/director/DirectorControls.tsx",
       "src/director/SceneExport.tsx",
       "src/settings/AppearancePane.tsx",
       "src/settings/SettingsWindow.tsx"
@@ -25098,6 +25193,7 @@
   "移动": {
     "text": "移动",
     "files": [
+      "src/director/DirectorControls.tsx",
       "src/motion/MotionLibrary.tsx",
       "src/motion/model.ts",
       "src/uivector/labels.ts",
@@ -25170,7 +25266,14 @@
   "移动速度": {
     "text": "移动速度",
     "files": [
+      "src/director/DirectorControls.tsx",
       "src/motion/CharacterSet.tsx"
+    ]
+  },
+  "移动速度必须大于零。": {
+    "text": "移动速度必须大于零。",
+    "files": [
+      "src/director/DirectorControls.tsx"
     ]
   },
   "移动锚点": {
@@ -25257,6 +25360,7 @@
   "移除绑定": {
     "text": "移除绑定",
     "files": [
+      "src/director/DirectorControls.tsx",
       "src/director/DirectorInspector.tsx"
     ]
   },
@@ -25321,6 +25425,12 @@
     "text": "空心半径",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "空格": {
+    "text": "空格",
+    "files": [
+      "src/director/DirectorControls.tsx"
     ]
   },
   "空气阻力": {
@@ -26248,6 +26358,12 @@
     ],
     "files": [
       "src/workflow/RunControls.tsx"
+    ]
+  },
+  "结束帧": {
+    "text": "结束帧",
+    "files": [
+      "src/director/DirectorControls.tsx"
     ]
   },
   "结束并退回点数": {
@@ -27678,6 +27794,12 @@
       "src/VfxComposer.tsx"
     ]
   },
+  "触发键": {
+    "text": "触发键",
+    "files": [
+      "src/director/DirectorControls.tsx"
+    ]
+  },
   "触发间隔": {
     "text": "触发间隔",
     "files": [
@@ -27941,6 +28063,12 @@
       "src/director/DirectorInspector.tsx"
     ]
   },
+  "试玩": {
+    "text": "试玩",
+    "files": [
+      "src/director/DirectorControls.tsx"
+    ]
+  },
   "试转": {
     "text": "试转",
     "files": [
@@ -28189,6 +28317,12 @@
       "src/model/lighting.ts"
     ]
   },
+  "请选择动作或要触发的内容。": {
+    "text": "请选择动作或要触发的内容。",
+    "files": [
+      "src/director/DirectorControls.tsx"
+    ]
+  },
   "请选择已加载骨骼…": {
     "text": "请选择已加载骨骼…",
     "files": [
@@ -28205,6 +28339,12 @@
     "text": "请选择目标角色模型",
     "files": [
       "src/MotionStudio.tsx"
+    ]
+  },
+  "请选择要操控的模型。": {
+    "text": "请选择要操控的模型。",
+    "files": [
+      "src/director/DirectorControls.tsx"
     ]
   },
   "请选择要重放的修订，每个只选一次。": {
@@ -28634,6 +28774,7 @@
     "text": "起始帧",
     "files": [
       "src/Inspector.tsx",
+      "src/director/DirectorControls.tsx",
       "src/director/DirectorInspector.tsx",
       "src/director/ShotInspector.tsx",
       "src/director/SoundFields.tsx"
@@ -30171,6 +30312,12 @@
       "src/uivector/UiDrawers.tsx"
     ]
   },
+  "退出": {
+    "text": "退出",
+    "files": [
+      "src/director/DirectorControls.tsx"
+    ]
+  },
   "退出单画板模式，查看全部画板 ({shortcut})": {
     "text": "退出单画板模式，查看全部画板 ({shortcut})",
     "params": [
@@ -30489,6 +30636,12 @@
     "text": "选择概念图",
     "files": [
       "src/materials/MaterialCenter.tsx"
+    ]
+  },
+  "选择模型": {
+    "text": "选择模型",
+    "files": [
+      "src/director/DirectorControls.tsx"
     ]
   },
   "选择模型后可在此查看版本历史。": {
@@ -32121,6 +32274,7 @@
     "files": [
       "src/StudioAgentDrawer.tsx",
       "src/director/DirectorAssets.tsx",
+      "src/director/DirectorControls.tsx",
       "src/director/DirectorOutline.tsx",
       "src/director/DirectorTimeline.tsx",
       "src/settings/McpPane.tsx",
@@ -32828,6 +32982,24 @@
     "text": "鼓出",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "鼠标中键": {
+    "text": "鼠标中键",
+    "files": [
+      "src/director/DirectorControls.tsx"
+    ]
+  },
+  "鼠标右键": {
+    "text": "鼠标右键",
+    "files": [
+      "src/director/DirectorControls.tsx"
+    ]
+  },
+  "鼠标左键": {
+    "text": "鼠标左键",
+    "files": [
+      "src/director/DirectorControls.tsx"
     ]
   },
   "（{error}）": {

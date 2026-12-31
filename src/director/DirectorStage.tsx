@@ -29,11 +29,12 @@ import { tRich, useT } from "../i18n";
 import { mmOf } from "../scene/lens";
 import { shotAt } from "../scene/shots";
 import { fNum, type StageView } from "./model";
+import { DirectorControls } from "./DirectorControls";
 import { useDirectorContext } from "./useDirector";
 import { BoneChoice } from "./BoneBinding";
 
 /** Stage header (SPEC §3): the scene title and counts, the scene list, undo/redo and the one primary, 保存. */
-function StageHeader() {
+function StageHeader({ scene }: { scene: ViewportScene }) {
   const t = useT();
   const d = useDirectorContext();
   const { studio } = d;
@@ -48,6 +49,7 @@ function StageHeader() {
       <span className="title" title={studio.sceneTitle}>{studio.sceneTitle}</span>
       {studio.unsaved && <span className="unsaved" role="status" title={t("有没保存的修改")} aria-label={t("有没保存的修改")} />}
       <span className="meta">{meta}</span>
+      <DirectorControls scene={scene} />
       <button
         type="button"
         className="btn btn-quiet has-icon"
@@ -459,7 +461,7 @@ export default function DirectorStage() {
   const empty = studio.actors.length === 0 && studio.items.length === 0 && studio.audioClips.length === 0;
   return (
     <section className="plate stage-plate" aria-label={t("3D 导演监视器")}>
-      <StageHeader />
+      <StageHeader scene={scene} />
       <StageSubHeader />
       <WorkflowSlot name="stepper" />
       <div

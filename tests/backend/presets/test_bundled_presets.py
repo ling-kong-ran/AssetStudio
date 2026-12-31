@@ -34,6 +34,16 @@ def signed_out(tmp_path: Path, monkeypatch) -> Store:
     return store
 
 
+def check_adapted_sources(folder, source):
+    """A modified clip can be distributed under a different licence from its source performance."""
+    assert source["author"] and source["source"] and source["license"] == "Apache-2.0"
+    performance, rig = source["adaptedMotion"], source["skeleton"]
+    assert performance["license"] == "CC0-1.0" and performance["author"] == "Quaternius"
+    assert performance["clips"] and all(performance["clips"]) and performance["url"]
+    assert rig["author"] and rig["source"] and rig["license"] == "Apache-2.0"
+    assert (folder / rig["licenseFile"]).read_bytes() == (Path("bridges/mannequins") / "LICENSE-MHR.txt").read_bytes()
+
+
 def test_every_bundled_motion_is_free_has_its_source_licence_and_is_complete() -> None:
     entries = preset_store.bundled("motion")
     assert len(entries) >= 12
@@ -47,6 +57,8 @@ def test_every_bundled_motion_is_free_has_its_source_licence_and_is_complete() -
         if "motionDesign" in meta:
             assert source["license"] == "Apache-2.0" and source["source"]
             assert source["skeleton"]["license"] == "CC0-1.0" and source["skeleton"]["author"] == "Quaternius"
+        elif "adaptedMotion" in source:
+            check_adapted_sources(folder, source)
         else:
             assert source["license"] == "CC0-1.0" and source["author"] == "Quaternius"
         assert set(doc["i18n"]) >= LOCALES and all(doc["i18n"][k]["name"] for k in LOCALES)
@@ -55,12 +67,16 @@ def test_every_bundled_motion_is_free_has_its_source_licence_and_is_complete() -
 
 
 @pytest.mark.parametrize("slug", MOTIONS)
-def test_a_bundled_motion_turns_all_52_bones_thirty_times_a_second(slug: str) -> None:
+def test_a_bundled_motion_turns_every_joint_in_its_declared_standard_thirty_times_a_second(slug: str) -> None:
     entry = preset_store.bundled("motion")[f"motion.{slug}"]
     doc = motion_edit._load_glb(motion_library.load_preset_glb_bytes(slug))
+    standard = entry["meta"]["skeletonStandard"]
     bones = motion_edit.resolve_rig_map(doc.gltf, candidate_nodes=motion_edit._collect_skin_joints(doc.gltf),
-                                        skeleton_standard=entry["meta"]["skeletonStandard"]).slot_map
+                                        skeleton_standard=standard).slot_map
+    assert bones.keys() == motion_edit.SKELETON_STANDARD_MAPS[standard].keys()
+    assert len(set(bones.values())) == len(bones)
     animation, = doc.gltf["animations"]
+    assert animation["name"] == entry["meta"]["sourceClip"]
     turned, widest = set(), 0.0
     for channel in animation["channels"]:
         keys = animation["samplers"][channel["sampler"]]
@@ -70,7 +86,21 @@ def test_a_bundled_motion_turns_all_52_bones_thirty_times_a_second(slug: str) ->
             assert np.allclose(np.linalg.norm(values, axis=1), 1, atol=1e-3)
             turned.add(channel["target"]["node"])
             widest = max(widest, 1 - np.abs(values @ values[0]).min())
-    assert len(bones) == 52 and turned >= set(bones.values()) and widest > 1e-4
+    assert turned >= set(bones.values()) and widest > 1e-4
+
+
+def test_adapted_clips_keep_their_own_licence_and_original_hand_animation(signed_out):
+    for entry in preset_store.bundled("motion").values():
+        meta = entry["meta"]
+        if "motionDesign" in meta or meta["license"] == "CC0-1.0":
+            continue
+        asset = motion_library.generate_preset_motion(signed_out, entry["slug"])["asset"]
+        how = signed_out.history(asset["id"])[0]["operation"]
+        assert (how["kind"], how["license"]) == ("motion_preset", meta["license"])
+        assert asset["skeletonStandard"] == meta["skeletonStandard"]
+        if not meta["defaultHandPoses"]:
+            assert how["leftHandPose"] is None and how["rightHandPose"] is None
+            assert signed_out.read_asset_bytes(asset["id"], purpose="internal") == preset_store.open(entry["id"])
 
 
 def test_signed_out_and_offline_they_list_preview_and_join_the_library(signed_out: Store) -> None:
@@ -339,7 +369,23 @@ def test_bundled_model_measurements(signed_out):
     for row in rows:
         assert row["bundled"] and row["access"] == "granted" and row["tier"] == "free"
         assert row["state"] == "ready" and row["thumb"]
-        stats = model_library.generate_builtin_model(local, row["id"])["stats"]
-        assert stats["sizeBytes"] == row["sizeBytes"] > 0
+        made = model_library.generate_builtin_model(local, row["id"])
+        stats = made["stats"]
+        # Catalogue bytes include any accompanying licence, while the imported model is exactly the GLB.
+        files = preset_store.bundled_files(row["assetId"])
+        assert stats["sizeBytes"] == len(files["payload.glb"]) > 0
+        assert row["sizeBytes"] == sum(map(len, files.values()))
         assert stats["dimensions"] == pytest.approx(row["dimensions"], abs=.001)
         assert stats["triangleCount"] > 0
+        folder = preset_store.BUNDLED / "model" / row["id"]
+        document = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+        if "adaptedMotion" in document["provenance"]:
+            check_adapted_sources(folder, document["provenance"])
+            assert document["provenance"]["license"] == local.history(made["asset"]["id"])[0]["operation"]["license"]
+        if "skeletonStandard" in document["meta"]:
+            standard = document["meta"]["skeletonStandard"]
+            assert made["asset"]["skeletonStandard"] == standard
+            gltf = motion_edit._load_glb(files["payload.glb"]).gltf
+            joints = motion_edit.resolve_rig_map(gltf, candidate_nodes=motion_edit._collect_skin_joints(gltf),
+                                                  skeleton_standard=standard).slot_map
+            assert joints.keys() == motion_edit.SKELETON_STANDARD_MAPS[standard].keys()

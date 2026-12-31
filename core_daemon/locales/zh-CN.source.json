@@ -3676,6 +3676,16 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
+  "{part} 里没有编号为 {id} 的行。": {
+    "text": "{part} 里没有编号为 {id} 的行。",
+    "params": [
+      "id",
+      "part"
+    ],
+    "files": [
+      "core_daemon/scene_design/schema.py"
+    ]
+  },
   "{path} 里没有 .uproject 文件，请指定 Unreal 工程所在的文件夹": {
     "text": "{path} 里没有 .uproject 文件，请指定 Unreal 工程所在的文件夹",
     "params": [
@@ -7277,6 +7287,12 @@
       "core_daemon/motion_doc.py"
     ]
   },
+  "动作的播放区间无效": {
+    "text": "动作的播放区间无效",
+    "files": [
+      "core_daemon/scene_design/schema.py"
+    ]
+  },
   "动作确认": {
     "text": "动作确认",
     "files": [
@@ -7354,6 +7370,12 @@
     "text": "动作重定向失败，请确认目标模型包含兼容骨骼",
     "files": [
       "core_daemon/production.py"
+    ]
+  },
+  "动作键和移动键冲突": {
+    "text": "动作键和移动键冲突",
+    "files": [
+      "core_daemon/scene_design/schema.py"
     ]
   },
   "动作集里缺少待机动作。角色停下来时要播放它，请把一段动作的用途设为待机": {
@@ -7954,6 +7976,12 @@
     "text": "同一方案换一组随机",
     "files": [
       "core_daemon/workflow/sfx_steps/steps.py"
+    ]
+  },
+  "同一界面不能既常驻又由动作触发": {
+    "text": "同一界面不能既常驻又由动作触发",
+    "files": [
+      "core_daemon/scene_design/schema.py"
     ]
   },
   "同一镜头下，长方体轮廓重合度 {boxes}，四视图还原轮廓重合度 {actual}。蓝色为漏覆盖，红色为多覆盖。": {
@@ -8785,6 +8813,15 @@
     ],
     "files": [
       "core_daemon/sound_design/deal.py"
+    ]
+  },
+  "场景里没有角色 {id}": {
+    "text": "场景里没有角色 {id}",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/scene_design/schema.py"
     ]
   },
   "场景里的界面 {id} 不在它的界面工程里": {
@@ -9645,6 +9682,15 @@
     "text": "导出场景包",
     "files": [
       "core_daemon/workflow/graphs/scene.py"
+    ]
+  },
+  "导出场景缺少操控绑定的行 {id}。": {
+    "text": "导出场景缺少操控绑定的行 {id}。",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/manifest.py"
     ]
   },
   "导出往返": {
@@ -11893,6 +11939,12 @@
       "core_daemon/blueprint_vision.py"
     ]
   },
+  "按 Tab 切换角色，也可以调用 select_player(actor_id) 指定要操控的角色。": {
+    "text": "按 Tab 切换角色，也可以调用 select_player(actor_id) 指定要操控的角色。",
+    "files": [
+      "core_daemon/scene_design/engines/godot.py"
+    ]
+  },
   "按下 {key} 键": {
     "text": "按下 {key} 键",
     "params": [
@@ -12379,6 +12431,30 @@
     "text": "播放速度",
     "files": [
       "core_daemon/scene_director.py"
+    ]
+  },
+  "操作绑定的特效 {id} 不在这次导出中。请显示并导出该特效或解除绑定。": {
+    "text": "操作绑定的特效 {id} 不在这次导出中。请显示并导出该特效或解除绑定。",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unity_controls.py"
+    ]
+  },
+  "操作绑定的界面 {id} 不在这次导出中。请包含该界面或解除绑定。": {
+    "text": "操作绑定的界面 {id} 不在这次导出中。请包含该界面或解除绑定。",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unity_controls.py"
+    ]
+  },
+  "操控的角色已隐藏": {
+    "text": "操控的角色已隐藏",
+    "files": [
+      "core_daemon/scene_design/schema.py"
     ]
   },
   "收到的四视图与待建零件不一致，请重做四视图": {
@@ -15867,6 +15943,12 @@
       "core_daemon/ai/programs.py"
     ]
   },
+  "此引擎导出导演时间轴，不包含交互控制。": {
+    "text": "此引擎导出导演时间轴，不包含交互控制。",
+    "files": [
+      "core_daemon/scene_design/engines/manifest.py"
+    ]
+  },
   "步骤 {step} 的结果和声明的不一致：{reason}": {
     "text": "步骤 {step} 的结果和声明的不一致：{reason}",
     "params": [
@@ -16235,6 +16317,12 @@
     ],
     "files": [
       "core_daemon/ai/acp.py"
+    ]
+  },
+  "没有对应的操控设置": {
+    "text": "没有对应的操控设置",
+    "files": [
+      "core_daemon/scene_design/schema.py"
     ]
   },
   "没有导出成功：{error}": {
@@ -17013,6 +17101,15 @@
     "files": [
       "core_daemon/scene_compose.py",
       "core_daemon/studio_agent.py"
+    ]
+  },
+  "特效 {id} 已隐藏。显示特效或解除按键绑定。": {
+    "text": "特效 {id} 已隐藏。显示特效或解除按键绑定。",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/scene_design/schema.py"
     ]
   },
   "特效 {names} 现在打不开：{reason}。处理好后再试，或者先去掉它。": {
@@ -18256,6 +18353,12 @@
       "core_daemon/scene_design/camera.py"
     ]
   },
+  "相机缺少水平朝向": {
+    "text": "相机缺少水平朝向",
+    "files": [
+      "core_daemon/scene_design/schema.py"
+    ]
+  },
   "看不出人形：没有找到分开的双腿、手臂和脖子。自动绑骨只支持站立的人形角色。": {
     "text": "看不出人形：没有找到分开的双腿、手臂和脖子。自动绑骨只支持站立的人形角色。",
     "files": [
@@ -18423,6 +18526,12 @@
     "text": "离线模式，没有做模型评审",
     "files": [
       "core_daemon/model_critic.py"
+    ]
+  },
+  "移动按键不能重复": {
+    "text": "移动按键不能重复",
+    "files": [
+      "core_daemon/scene_design/schema.py"
     ]
   },
   "程序检查全部通过。": {
@@ -19639,6 +19748,15 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "缺少场景素材 {id}": {
+    "text": "缺少场景素材 {id}",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/scene_design/examples.py"
+    ]
+  },
   "缺少字段 {field}": {
     "text": "缺少字段 {field}",
     "params": [
@@ -20368,6 +20486,16 @@
       "core_daemon/motion_library.py"
     ]
   },
+  "行 {id} 与按键 {key} 的播放区间没有重叠。": {
+    "text": "行 {id} 与按键 {key} 的播放区间没有重叠。",
+    "params": [
+      "id",
+      "key"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/manifest.py"
+    ]
+  },
   "衔接处": {
     "text": "衔接处",
     "files": [
@@ -20688,6 +20816,16 @@
     "files": [
       "core_daemon/ai/flow/provider.py",
       "core_daemon/media.py"
+    ]
+  },
+  "角色 {actor} 的动作键为 {keys}。": {
+    "text": "角色 {actor} 的动作键为 {keys}。",
+    "params": [
+      "actor",
+      "keys"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/godot.py"
     ]
   },
   "角色「{actor}」不存在显式事件「{event}」。": {
@@ -22186,6 +22324,16 @@
       "core_daemon/single_asset_jobs.py"
     ]
   },
+  "运行 {path} 可操控角色。移动按键按前、后、左、右排列为 {keys}。场景根节点元数据 assetstudio_controls 保存键位和角色绑定。": {
+    "text": "运行 {path} 可操控角色。移动按键按前、后、左、右排列为 {keys}。场景根节点元数据 assetstudio_controls 保存键位和角色绑定。",
+    "params": [
+      "keys",
+      "path"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/godot.py"
+    ]
+  },
   "运行失败：{title}": {
     "text": "运行失败：{title}",
     "params": [
@@ -22426,6 +22574,18 @@
       "core_daemon/website_task.py"
     ]
   },
+  "这个场景默认由玩家操作。移动和动作键见 {component}，要用原来的演出，在那里关闭 {option}，在根物体的 {director} 打开 {play}。": {
+    "text": "这个场景默认由玩家操作。移动和动作键见 {component}，要用原来的演出，在那里关闭 {option}，在根物体的 {director} 打开 {play}。",
+    "params": [
+      "component",
+      "director",
+      "option",
+      "play"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unity.py"
+    ]
+  },
   "这个字体文件读不出来": {
     "text": "这个字体文件读不出来",
     "files": [
@@ -22499,6 +22659,12 @@
     "text": "这个工程用的渲染管线不是 URP 也不是内置渲染管线，应用不会写它的材质：模型上只有 FBX 自带的颜色，没有贴图。请在 Unity 里给模型指定材质。",
     "files": [
       "core_daemon/unity/model.py"
+    ]
+  },
+  "这个按键没有绑定内容": {
+    "text": "这个按键没有绑定内容",
+    "files": [
+      "core_daemon/scene_design/schema.py"
     ]
   },
   "这个模型是用旧版本的应用做的交付，没有记下 FBX 里每个材质对应哪一个，所以没有写材质文件：模型上只有 FBX 自带的颜色，没有贴图。请重新做一次交付，再发送到 Unity。": {
@@ -23787,6 +23953,15 @@
     ],
     "files": [
       "core_daemon/component_contracts.py"
+    ]
+  },
+  "重复引用了 {id}。": {
+    "text": "重复引用了 {id}。",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/scene_design/schema.py"
     ]
   },
   "重复的组件四视图，请重写描述。对称实例可使用 mirror_of": {

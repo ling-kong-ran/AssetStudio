@@ -105,7 +105,7 @@ def generate_preset_motion(
     mot_cat = preset.get("motionCategory")
     unmodified = not eff_l and not eff_r
     op_doc = {
-        "kind": "cc0_preset" if design is None else "motion_preset",
+        "kind": "cc0_preset" if preset["license"] == "CC0-1.0" else "motion_preset",
         "loop": preset["loop"],
         "presetId": preset_id,
         "sourceClip": preset["sourceClip"],

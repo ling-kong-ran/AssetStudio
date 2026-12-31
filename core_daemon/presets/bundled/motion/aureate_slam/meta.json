@@ -1,0 +1,162 @@
+{
+  "slug": "aureate_slam",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "鎏金骑士 · 重斩",
+      "description": "举剑蓄力，屈膝下劈后收势。",
+      "tags": [
+        "战斗",
+        "巨剑",
+        "重斩"
+      ]
+    },
+    "zh-TW": {
+      "name": "鎏金騎士 · 重斬",
+      "description": "舉劍蓄力，屈膝下劈後收勢。",
+      "tags": [
+        "戰鬥",
+        "巨劍",
+        "重斬"
+      ]
+    },
+    "en": {
+      "name": "Aureate Knight · Slam",
+      "description": "Raise the blade, drop into a heavy downward cut and recover.",
+      "tags": [
+        "Combat",
+        "Greatsword",
+        "Slam"
+      ]
+    },
+    "ja": {
+      "name": "金光の騎士・重斬",
+      "description": "剣を振り上げ、膝を曲げて振り下ろし、姿勢を戻す。",
+      "tags": [
+        "戦闘",
+        "大剣",
+        "斬撃"
+      ]
+    },
+    "ko": {
+      "name": "황금 기사 · 내려치기",
+      "description": "검을 들어 올리고 무릎을 굽히며 내리친 후 자세를 회복한다.",
+      "tags": [
+        "전투",
+        "대검",
+        "내려치기"
+      ]
+    },
+    "de": {
+      "name": "Goldener Ritter · Hieb",
+      "description": "Das Schwert ausholen, nach unten schlagen und wieder aufrichten.",
+      "tags": [
+        "Kampf",
+        "Großschwert",
+        "Hieb"
+      ]
+    },
+    "fr": {
+      "name": "Chevalier doré · Frappe",
+      "description": "Le chevalier lève son épée, frappe vers le sol et se redresse.",
+      "tags": [
+        "Combat",
+        "Espadon",
+        "Frappe"
+      ]
+    },
+    "es": {
+      "name": "Caballero dorado · Tajo",
+      "description": "Alza el mandoble, descarga un tajo hacia abajo y se recupera.",
+      "tags": [
+        "Combate",
+        "Mandoble",
+        "Tajo"
+      ]
+    },
+    "pt-BR": {
+      "name": "Cavaleiro dourado · Golpe",
+      "description": "Ergue a espada, desfere um golpe para baixo e se recupera.",
+      "tags": [
+        "Combate",
+        "Espadão",
+        "Golpe"
+      ]
+    },
+    "ru": {
+      "name": "Золотой рыцарь · Удар",
+      "description": "Поднимает меч, наносит удар сверху и выпрямляется.",
+      "tags": [
+        "Бой",
+        "Меч",
+        "Удар"
+      ]
+    },
+    "it": {
+      "name": "Cavaliere dorato · Fendente",
+      "description": "Solleva la spada, sferra un fendente verso il basso e si rialza.",
+      "tags": [
+        "Battaglia",
+        "Spadone",
+        "Fendente"
+      ]
+    },
+    "tr": {
+      "name": "Altın şövalye · Darbe",
+      "description": "Kılıcı kaldırır, dizlerini bükerek aşağı vurur ve toparlanır.",
+      "tags": [
+        "Savaş",
+        "Büyük kılıç",
+        "Darbe"
+      ]
+    },
+    "pl": {
+      "name": "Złoty rycerz · Cięcie",
+      "description": "Unosi miecz, uderza w dół i wraca do pozycji wyjściowej.",
+      "tags": [
+        "Walka",
+        "Wielki miecz",
+        "Cięcie"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "战斗",
+      "巨剑",
+      "重斩"
+    ],
+    "duration": 6,
+    "loop": false,
+    "sourcePack": "AssetStudio Aureate Knight",
+    "sourceClip": "EmberSlam",
+    "license": "Apache-2.0",
+    "defaultHandPoses": [],
+    "skeletonStandard": "assetstudio_mannequin",
+    "motionCategory": "combat"
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "author": "AssetStudio",
+    "license": "Apache-2.0",
+    "skeleton": {
+      "source": "Meta MHR",
+      "author": "Meta Platforms, Inc. and affiliates",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-MHR.txt"
+    },
+    "adaptedMotion": {
+      "source": "Quaternius Universal Animation Library",
+      "author": "Quaternius",
+      "license": "CC0-1.0",
+      "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+      "clips": [
+        "Sword_Heavy_Combo"
+      ]
+    },
+    "sourcePack": "AssetStudio Aureate Knight",
+    "sourceClip": "EmberSlam"
+  }
+}

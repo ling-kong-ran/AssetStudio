@@ -1,0 +1,163 @@
+{
+  "slug": "aureate_stride",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "鎏金骑士 · 持剑奔跑",
+      "description": "上身保持举剑姿势，双腿交替迈步，原地循环。",
+      "tags": [
+        "移动",
+        "跑步",
+        "循环"
+      ]
+    },
+    "zh-TW": {
+      "name": "鎏金騎士 · 持劍奔跑",
+      "description": "上身保持舉劍姿勢，雙腿交替邁步，原地循環。",
+      "tags": [
+        "移動",
+        "跑步",
+        "循環"
+      ]
+    },
+    "en": {
+      "name": "Aureate Knight · Stride",
+      "description": "An in-place running loop with the sword arm raised.",
+      "tags": [
+        "Movement",
+        "Run",
+        "Loop"
+      ]
+    },
+    "ja": {
+      "name": "金光の騎士・走り",
+      "description": "剣を掲げてその場を走るループ。",
+      "tags": [
+        "移動",
+        "走り",
+        "ループ"
+      ]
+    },
+    "ko": {
+      "name": "황금 기사 · 달리기",
+      "description": "검을 들어 올린 채 제자리에서 달리는 반복 동작.",
+      "tags": [
+        "이동",
+        "달리기",
+        "반복"
+      ]
+    },
+    "de": {
+      "name": "Goldener Ritter · Lauf",
+      "description": "Laufschleife auf der Stelle mit erhobenem Schwertarm.",
+      "tags": [
+        "Bewegung",
+        "Lauf",
+        "Schleife"
+      ]
+    },
+    "fr": {
+      "name": "Chevalier doré · Course",
+      "description": "Course en boucle sur place avec le bras armé levé.",
+      "tags": [
+        "Déplacement",
+        "Course",
+        "Boucle"
+      ]
+    },
+    "es": {
+      "name": "Caballero dorado · Carrera",
+      "description": "Carrera en bucle sin desplazamiento con el brazo armado en alto.",
+      "tags": [
+        "Movimiento",
+        "Carrera",
+        "Bucle"
+      ]
+    },
+    "pt-BR": {
+      "name": "Cavaleiro dourado · Corrida",
+      "description": "Corrida em ciclo no mesmo lugar com o braço armado erguido.",
+      "tags": [
+        "Movimento",
+        "Corrida",
+        "Ciclo"
+      ]
+    },
+    "ru": {
+      "name": "Золотой рыцарь · Бег",
+      "description": "Цикл бега на месте с поднятым мечом.",
+      "tags": [
+        "Движение",
+        "Бег",
+        "Цикл"
+      ]
+    },
+    "it": {
+      "name": "Cavaliere dorato · Corsa",
+      "description": "Corsa ciclica sul posto con il braccio armato sollevato.",
+      "tags": [
+        "Movimento",
+        "Corsa",
+        "Ciclo"
+      ]
+    },
+    "tr": {
+      "name": "Altın şövalye · Koşu",
+      "description": "Kılıç tutan kol havada, yerinde koşu döngüsü.",
+      "tags": [
+        "Hareket",
+        "Koşu",
+        "Döngü"
+      ]
+    },
+    "pl": {
+      "name": "Złoty rycerz · Bieg",
+      "description": "Zapętlony bieg w miejscu z uniesioną ręką z mieczem.",
+      "tags": [
+        "Ruch",
+        "Bieg",
+        "Pętla"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "移动",
+      "跑步",
+      "循环"
+    ],
+    "duration": 1.5,
+    "loop": true,
+    "sourcePack": "AssetStudio Aureate Knight",
+    "sourceClip": "EmberRun",
+    "license": "Apache-2.0",
+    "defaultHandPoses": [],
+    "skeletonStandard": "assetstudio_mannequin",
+    "motionCategory": "locomotion"
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "author": "AssetStudio",
+    "license": "Apache-2.0",
+    "skeleton": {
+      "source": "Meta MHR",
+      "author": "Meta Platforms, Inc. and affiliates",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-MHR.txt"
+    },
+    "adaptedMotion": {
+      "source": "Quaternius Universal Animation Library",
+      "author": "Quaternius",
+      "license": "CC0-1.0",
+      "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+      "clips": [
+        "Sword_Heavy_Combo",
+        "Jog_Fwd_Loop"
+      ]
+    },
+    "sourcePack": "AssetStudio Aureate Knight",
+    "sourceClip": "EmberRun"
+  }
+}

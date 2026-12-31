@@ -70,7 +70,7 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 
 function inRange(value: unknown, spec: { min: number; max: number }, path: string, say: Say, whole = false) {
   if (typeof value !== "number" || !Number.isFinite(value) || (whole && !Number.isInteger(value))) say(path, whole ? t("需要整数") : t("需要数字"));
-  else if (value < spec.min || value > spec.max) say(path, t("需要在 {min} 到 {max} 之间", { min: spec.min, max: spec.max }));
+  else if (value < spec.min || (spec.max != null && value > spec.max)) say(path, t("需要在 {min} 到 {max} 之间", { min: spec.min, max: spec.max }));
 }
 
 const KINDS: { [K in SceneField["type"]]: (value: unknown, spec: SceneField & { type: K }, path: string, say: Say, named?: Named) => void } = {

@@ -362,6 +362,18 @@ export function useStudio(options?: UseStudioOptions) {
     }
   }
 
+  async function openExampleScene(assetId: string) {
+    if (!bus.commitEdit().ok) return null;
+    try {
+      const made = await apiJson<{ id: string }>(`/scenes/examples/${encodeURIComponent(assetId)}`, post({}));
+      await refreshSavedScenes();
+      return await loadSavedScene(made.id);
+    } catch (err) {
+      setLibraryError(why(err));
+      return null;
+    }
+  }
+
   /** The scene as a file: without the designs that belong to an account. */
   function sceneFile(): Scene {
     const { scene } = bus.readWorkspace();
@@ -409,6 +421,7 @@ export function useStudio(options?: UseStudioOptions) {
     refreshSavedScenes,
     saveScene,
     loadSavedScene,
+    openExampleScene,
     openSceneFile,
     sceneFile,
     deleteSavedScene,

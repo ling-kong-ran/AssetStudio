@@ -1,0 +1,136 @@
+{
+  "slug": "aureate_damage",
+  "family": "ui",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "熔岩巨剑 · 命中反馈",
+      "description": "显示本次伤害与连击次数。",
+      "tags": [
+        "战斗",
+        "伤害",
+        "连击"
+      ]
+    },
+    "zh-TW": {
+      "name": "熔岩巨劍 · 命中回饋",
+      "description": "顯示本次傷害與連擊次數。",
+      "tags": [
+        "戰鬥",
+        "傷害",
+        "連擊"
+      ]
+    },
+    "en": {
+      "name": "Ember Blade · Hit Counter",
+      "description": "Damage dealt and the current combo count.",
+      "tags": [
+        "Combat",
+        "Damage",
+        "Combo"
+      ]
+    },
+    "ja": {
+      "name": "熔岩の大剣・ヒット表示",
+      "description": "ダメージとコンボ数を表示。",
+      "tags": [
+        "戦闘",
+        "ダメージ",
+        "コンボ"
+      ]
+    },
+    "ko": {
+      "name": "용암 대검 · 타격 표시",
+      "description": "피해량과 연속 공격 횟수 표시.",
+      "tags": [
+        "전투",
+        "피해",
+        "연속 공격"
+      ]
+    },
+    "de": {
+      "name": "Glutklinge · Treffer",
+      "description": "Zeigt Schaden und Länge der Trefferfolge an.",
+      "tags": [
+        "Kampf",
+        "Schaden",
+        "Kombo"
+      ]
+    },
+    "fr": {
+      "name": "Lame de braise · Impacts",
+      "description": "Affiche les dégâts et le nombre de coups enchaînés.",
+      "tags": [
+        "Combat",
+        "Dégâts",
+        "Combo"
+      ]
+    },
+    "es": {
+      "name": "Hoja de brasa · Impactos",
+      "description": "Indica el daño y los golpes encadenados.",
+      "tags": [
+        "Combate",
+        "Daño",
+        "Combo"
+      ]
+    },
+    "pt-BR": {
+      "name": "Lâmina de brasa · Acertos",
+      "description": "Exibe o dano e os golpes em sequência.",
+      "tags": [
+        "Combate",
+        "Dano",
+        "Combo"
+      ]
+    },
+    "ru": {
+      "name": "Клинок пламени · Попадания",
+      "description": "Показывает урон и количество ударов в серии.",
+      "tags": [
+        "Бой",
+        "Урон",
+        "Серия"
+      ]
+    },
+    "it": {
+      "name": "Lama ardente · Colpi",
+      "description": "Mostra i danni e il numero di colpi consecutivi.",
+      "tags": [
+        "Battaglia",
+        "Danni",
+        "Combo"
+      ]
+    },
+    "tr": {
+      "name": "Kor kılıcı · Vuruş sayacı",
+      "description": "Verilen hasarı ve art arda vuruş sayısını gösterir.",
+      "tags": [
+        "Savaş",
+        "Hasar",
+        "Kombo"
+      ]
+    },
+    "pl": {
+      "name": "Żarzące ostrze · Trafienia",
+      "description": "Pokazuje obrażenia i liczbę trafień w serii.",
+      "tags": [
+        "Walka",
+        "Obrażenia",
+        "Seria"
+      ]
+    }
+  },
+  "meta": {
+    "artboardCount": 1,
+    "tags": [
+      "战斗",
+      "伤害",
+      "连击"
+    ]
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}
