@@ -24,7 +24,7 @@ from .workflow import procs
 # What a compose request adds to the scene fields (scenes.SCENE_FIELDS).
 COMPOSE_FIELDS = frozenset({"assetIds", "vfxIds", "audioIds", "description", "target", "leaveOut"})
 # What a request may leave to the scene it starts from (scene_design/blank.json).
-GIVEN = ("fps", "frames", "frame", "ui", "shots", "set", "audioCues")
+GIVEN = ("fps", "frames", "frame", "ui", "shots", "set", "audioCues", "controls")
 # Of a row: for the request alone, or written with the design by whoever opens or stores it.
 _NOT_SENT = frozenset({"prompt", "pictures", "originPreset", "unavailable", "vfxProtected", scenes.WITHHELD})
 _PREVIEW = ("previewOnly", "previewWatermarked")

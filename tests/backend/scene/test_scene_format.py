@@ -50,7 +50,11 @@ def filled(spec, key, ids):
         return ids.get(NAMED[key], NAMED[key])
     kind = spec["type"]
     if kind in ("number", "integer"):
-        value = max(spec["min"], min(spec["max"], 1.25 if kind == "number" else 2))
+        value = 1.25 if kind == "number" else 2
+        if spec["min"] is not None:
+            value = max(spec["min"], value)
+        if spec["max"] is not None:
+            value = min(spec["max"], value)
         return int(value) if kind == "integer" else value
     if kind == "vector":
         steps = [round(float(v), 3) for v in np.linspace(max(spec["min"], .1), min(spec["max"], .7), spec["size"])]
@@ -81,6 +85,11 @@ def everything(library):
     held["sounds"][0]["audioIds"] = [ids["sound"]]
     made["items"][0] = {k: v for k, v in held.items() if v is not None and k not in ("previewOnly", "previewWatermarked", "vfxWithheld")}
     made["ui"][0].update({"id": "u", "from": 10, "to": 60})
+    control = made["controls"]
+    control.update(hudIds=["u"], keys=dict(forward="ArrowUp", backward="ArrowDown", left="ArrowLeft", right="ArrowRight"))
+    player = control["players"][0]
+    player.update(idleClip=0, moveClip=0, cameraTarget=[0, 1, 0])
+    player["actions"][0].update(key="MouseRight", clipIndex=0, itemIds=["e"], interfaceIds=[], audioIds=[], actionFrom=0, actionTo=120)
     one = made["shots"][0]
     one.pop("pose"), one.pop("blend"), one["move"]["to"].pop("pose")
     one.update({"id": "s1", "from": 0})
@@ -153,6 +162,7 @@ def test_a_package_goes_out_over_http_with_the_camera_of_the_scene(library, ever
     gone = ask("post", "/production/scene/export", json={**request, "leaveOut": ["sounds"]})
     assert gone.status_code == 404
     everything.update(ui=[], set=copy.deepcopy(PLAIN))  # its pictures are not in the library either
+    everything["controls"]["hudIds"] = []  # its explicit binding is removed with the missing interface
     done = ask("post", "/production/scene/export", json={**request, "leaveOut": ["sounds"]}).json()
     said, track = json.loads(Path(done["manifestPath"]).read_text("utf8")), camera.bake(store, everything)
     assert (said["fps"], said["frames"], said["width"], said["height"]) == (24, 120, track["width"], track["height"])
