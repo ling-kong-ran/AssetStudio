@@ -17,7 +17,7 @@ from _workflow_model3d_helpers import FakeStore, answered, mock_materials, run_c
 from joint_fixtures import box, write_glb
 from core_daemon import finish_layers, headless, solid_model, solid_surfaces, stage_quality, tile_uv
 from core_daemon.motion_edit import _append_float32_accessor, _load_glb, _save_glb
-from core_daemon.store import Problem, file_digest
+from core_daemon.store import Passing, Problem, file_digest
 from core_daemon.workflow import gates
 from core_daemon.workflow.model3d import material_recheck, material_views, module_build, part_views, sheets, surface_map
 
@@ -67,7 +67,7 @@ def test_shared_viewport_waiting_cancellation_and_disposal_do_not_release_anothe
     turn = threading.BoundedSemaphore()
     page = SimpleNamespace(context=SimpleNamespace(close=lambda: events.append("close")),
                            evaluate=lambda code: events.append("dispose" if "dispose()" in code else "unknown"))
-    browser = SimpleNamespace(turn=turn, call=lambda operation, **kwargs: operation(), page=lambda *_: page)
+    browser = SimpleNamespace(turn=turn, call=lambda operation, **kwargs: operation(), page=lambda *_: page, software=False, graphics=False)
     monkeypatch.setattr(headless, "script", lambda name: Path(name))
     monkeypatch.setattr(headless, "ask", lambda page, code, arg: events.append("open"))
 
@@ -100,6 +100,58 @@ def test_shared_viewport_waiting_cancellation_and_disposal_do_not_release_anothe
         pytest.fail("missing script")
     assert turn.acquire(blocking=False)
     turn.release()
+
+
+@pytest.mark.parametrize("said, software, passes", [
+    ("Error: WebGL failed to render the model (error 1285)", False, True),
+    ("Error: WebGL failed to render the model (error 1285)", True, False),
+    ("Error: WebGL context lost", True, True), ("Error: Empty model", False, False)])
+def test_a_graphics_card_that_gives_up_between_two_pictures_is_done_without(monkeypatch, said, software, passes):
+    from playwright.sync_api import Error
+
+    closed = []
+    page = SimpleNamespace(context=SimpleNamespace(close=lambda: None), evaluate=lambda code: None)
+    browser = SimpleNamespace(turn=threading.BoundedSemaphore(), call=lambda operation, **_: operation(), page=lambda *_: page,
+                              software=software, graphics=False, close=lambda: closed.append(True))
+    monkeypatch.setattr(headless, "script", lambda name: Path(name))
+    monkeypatch.setattr(headless, "ask", lambda *_: None)
+
+    def draw(_):
+        raise Error(said)
+    with pytest.raises(Problem) as failed, headless.viewport(
+            browser, "model", None, "ModelPage.open", {}, lambda: None, code="MODEL_RENDER", missing="page") as run:
+        run(draw)
+    assert isinstance(failed.value, Passing) is passes and failed.value.code == "MODEL_RENDER"
+    assert bool(closed) is passes and browser.software is (software or passes) and not browser.graphics
+    assert browser.turn.acquire(blocking=False)
+
+
+@pytest.mark.parametrize("graphics", [True, False])
+def test_a_graphics_card_that_has_drawn_before_is_tried_again_after_a_rest(monkeypatch, graphics):
+    monkeypatch.setattr(headless.installed_browser, "prepare_renderer", lambda: None)
+    browser = headless.Browser("resting", rest=.05)
+    browser.software, browser.graphics = True, graphics
+    with browser.turn:
+        assert browser.call(lambda: browser.software)  # not in the middle of a piece of work
+        worker = browser.worker
+    worker.join(20)
+    assert not worker.is_alive() and browser.worker is None and browser.software is not graphics
+
+
+@pytest.mark.parametrize("through", [True, False])
+def test_a_sample_that_lets_light_through_is_also_shown_over_a_checkerboard(monkeypatch, tmp_path, through):
+    from core_daemon import material_tiles
+
+    solid = np.ones((4, 4), bool)
+
+    def shades(value):
+        return np.full((4, 4, 3), value, np.uint8)
+    frames = {"studio": (shades(10), solid, shades(30) if through else None), "soft": (shades(20), solid, None)}
+    monkeypatch.setattr(material_tiles, "_sphere", lambda *_: (frames, {"pbrMetallicRoughness": {}}))
+    tile = material_tiles._swatch(None, tmp_path, [], None, 4, 1)
+    with Image.open(tmp_path / "swatch.png") as im:
+        assert [im.getpixel((x, 1))[0] for x in range(2, im.width, 4)] == ([10, 20, 30] if through else [10, 20])
+    assert tile["through"] is through
 
 
 def sample(tmp_path, stage="maps", *, pair=False):

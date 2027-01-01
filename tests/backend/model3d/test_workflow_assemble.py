@@ -248,10 +248,14 @@ def test_highpoly_explains_when_a_passing_score_still_needs_a_person(tmp_path, s
     monkeypatch.setattr(assemble, "_max_rework", lambda: 2)
     verdict = {**GOOD, "accept": False,
                "issues": [{"componentId": "wall", "from": "shape", "what": "visible mismatch"}]}
-    state = review_state(tmp_path, order=["wall", "skirt"], verdict=verdict, reviewRound=1)
+    state = review_state(tmp_path, order=["wall", "skirt"], verdict=verdict)
     with run_context(store):
         first = assemble.review_highpoly(state)
         assert not first["personOnly"] and "reworkLimitReached" not in first["data"]["reviewDetails"]
+        ordinary = assemble.review_highpoly({**state, "reviewRound": 1})
+        assert ordinary["personOnly"] and ordinary["data"]["reviewDetails"]["reworkLimitReached"] == 1
+        critical = {**verdict, "issues": [{**verdict["issues"][0], "priority": "critical"}]}
+        assert not assemble.review_highpoly({**state, "reviewRound": 1, "verdict": critical})["personOnly"]
         last = assemble.review_highpoly({**state, "reviewRound": 2})
         assert last["personOnly"]
         details = last["data"]["reviewDetails"]
@@ -292,6 +296,21 @@ def test_highpoly_asks_a_fresh_reviewer_and_checks_that_every_part_is_mentioned(
     assert {"concept.png", "compare.png", "front.png"} <= set(fake.calls[0]["files"])
     assert out["verdict"]["accept"] is True and out["verdict"]["score"] == 7.5
     assert out["bestAssembly"]["score"] == 7.5
+
+
+def test_a_part_that_went_on_with_open_faults_keeps_the_whole_from_being_approved(tmp_path, store, monkeypatch):
+    install_cli(monkeypatch, [write_result(GOOD)])
+    fault = {"view": "top", "fix": "shape", "what": "lid too flat", "priority": "major"}
+    state = review_state(tmp_path, built={"wall": {"viewReview": {"passed": False, "handedOn": True, "faults": [fault]}},
+                                          "skirt": {"viewReview": {"passed": True, "minor": [{**fault, "what": "soft edge"}]}}},
+                         reworks={"wall": 2})
+    with run_context(store, max_rework=2) as ctx:
+        state.update(assemble.highpoly(state))
+        opened, = state["verdict"]["issues"]
+        assert (opened["componentId"], opened["what"], opened["source"]) == ("wall", "lid too flat", "partReview")
+        assert not state["verdict"]["accept"]
+        assemble.apply_highpoly({**state, "verdict": {**GOOD, "accept": True}}, {"action": "approve"})
+        assert ["soft edge" in row["what"] for row in ctx.doubts if row["componentId"] == "skirt"] == [True]
 
 
 def test_the_reviewer_of_the_whole_sees_what_the_person_gave_besides(tmp_path, store, monkeypatch):
@@ -423,7 +442,18 @@ def test_judge_accepts_and_reworks_only_named_parts_until_the_limit(tmp_path, st
         assert update["buildFrom"] == "shape" and update["reviewRound"] == 1
         assert assemble.route_highpoly({**bad, "history": update["history"]}) == "wait_parts"
         assert assemble.judge_highpoly({**bad, "reviewRound": 2}) == {"action": "approve"}
-        assert assemble.judge_highpoly({**bad, "reviewRound": 1})["action"] == "revise"
+        # One round for what can be seen, the second only for what no model may have.
+        assert assemble.judge_highpoly({**bad, "reviewRound": 1}) == {"action": "approve"}
+        hole = {**issue("skirt", "shape", "open back"), "priority": "critical"}
+        again = {**base, "reviewRound": 1, "verdict": verdict(4, [hole, issue("wall", "mat", "too dark")])}
+        assert assemble.judge_highpoly(again) == {"action": "revise", "selectedParts": ["skirt"]}
+        assert assemble.judge_highpoly({**again, "reviewRound": 2}) == {"action": "approve"}
+        # Both reviews draw on the same count. What a person asks for starts it anew.
+        by_itself = {**decision, "sourceChannel": "autopilot"}
+        assert assemble.apply_highpoly(bad, by_itself)["reworks"] == {"skirt": 1}
+        counted = {**bad, "reworks": {"skirt": 1, "wall": 2}}
+        assert assemble.apply_highpoly(counted, by_itself)["reworks"] == {"skirt": 2, "wall": 2}
+        assert assemble.apply_highpoly(counted, {"action": "revise", "selectedParts": ["wall"]})["reworks"] == {"skirt": 1, "wall": 0}
         gone = {**base, "verdict": verdict(8, missing=["skirt"])}
         assert assemble.judge_highpoly(gone)["selectedParts"] == ["skirt"]
         dull = {**base, "verdict": verdict(5, [issue("wall", "mat", "too shiny")])}

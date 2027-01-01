@@ -249,8 +249,8 @@ def _correct(state, form, ctx):
         if "joint" in form:
             joint = form["joint"]
             if joint is not None:
-                if not isinstance(joint, dict) or set(joint) - {"parent", "type", "axis", "origin", "range"}:
-                    raise ValueError("parent, type, axis, origin, range")
+                if not isinstance(joint, dict) or set(joint) - {"parent", "type", "axis", "origin", "range", "asked"}:
+                    raise ValueError("parent, type, axis, origin, range, asked")
                 joint = plan._joint(joint, cid)
             else:
                 updated["placements"] = [{k: v for k, v in p.items() if k != "jointParent"}

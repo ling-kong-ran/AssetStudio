@@ -43,7 +43,10 @@ def returned(tmp_path, monkeypatch):
     with run_context(FakeStore(tmp_path)) as ctx:
         part = worker._compile_stage({"members": {"one": member}, "round": 1}, "maps", {"one": recipe})["drafts"]["one"]
         report = worker._check_member("one", part, member, "pc")
-        assert report["failedMetrics"] == [["uv", "seam_placement"]], report["issues"]
+        assert report["ok"] and report["metrics"]["uv"]["flatVisibleSeamPct"] > 15
+        # Before version 4 that share of seams refused the mesh. Such a record can still be repaired.
+        report.update(ok=False, failedMetrics=[["uv", "seam_placement"]], issues=["uv: seam_placement"],
+                      faults=[surface.fault("module", "uv: seam_placement", "shape")])
         part["checks"] = report
         part["viewReview"] = {**part_views.inspect(ctx, {**member, "part": part}), "binding": sheet["binding"]}
         root["built"] = {"one": part}
@@ -149,14 +152,14 @@ def test_repair_never_guesses_when_the_archived_source_and_bytes_do_not_replay(r
         worker.module_maps(state)
 
 
-def test_version_two_failed_measurement_rebinds_only_to_its_own_bytes(returned):
+def test_an_older_refusal_for_seams_alone_is_measured_again_on_its_own_bytes(returned):
     root, ctx, _ = returned
     part = root["built"]["one"]
     old = part["checks"]
     old.pop("failedMetrics")
     old["source"]["version"] = 2
     renewed = worker.renew_checks(root, ctx)
-    assert renewed["one"]["checks"]["failedMetrics"] == [["uv", "seam_placement"]]
+    assert renewed["one"]["checks"]["ok"] and renewed["one"]["checks"]["failedMetrics"] == []
     assert renewed["one"]["checkHistory"][0]["checks"] == old and renewed["one"]["review"]["pending"]
     assert not worker.renew_checks({**root, "built": renewed}, ctx)
     old["source"]["modelSha256"] = "old revision"

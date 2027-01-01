@@ -1425,8 +1425,9 @@ def _check_review(raw: dict[str, Any], checklist: list[dict[str, str]]) -> dict[
         if (not isinstance(issue, dict) or issue.get("from") not in ("mat", "shape", "placement")
                 or not isinstance(issue.get("what"), str) or not issue["what"].strip()):
             raise ValueError('each issue needs "from" (mat, shape or placement) and a concrete "what"')
-        target = suggestions if review_decision.optional(issue) else corrections
-        target.append({"from": issue["from"], "what": issue["what"]})
+        target = suggestions if review_decision.recorded(issue) else corrections
+        target.append({"from": issue["from"], "what": issue["what"],
+                       **({"remains": True} if target is suggestions and not review_decision.optional(issue) else {})})
     missing = any(r["present"] == "no" for r in out)
     if not visual and not corrections and not missing:
         raise ValueError("explain a failed visual review with a concrete required issue or missing feature")

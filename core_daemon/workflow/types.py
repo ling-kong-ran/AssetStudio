@@ -169,6 +169,10 @@ class RunContext(Protocol):
     models: Mapping[str, str]  # program -> the model noted for it when the run was started
 
     def check_cancelled(self) -> None: ...
+    def start_children(self, specs: list[dict[str, Any]]) -> None: ...
+    def stop_started(self, graph: str, key: str) -> None: ...
+    def peek_started(self, graph: str, key: str) -> dict[str, Any]: ...
+    def awaited(self) -> bool: ...
     def log(self, text: str, **data: Any) -> None: ...
     def tool(self, name: str, text: str = "", ok: bool | None = None, *, seconds: float | None = None) -> None: ...
     def doubt(self, doubt: Doubt) -> None: ...
@@ -240,6 +244,9 @@ class NodeSpec:
     skills: tuple[str, ...] = ()
     # A helper node (waiting for children, submitting a paid task) is not listed in the flow picture and never stops.
     hidden: bool = False
+    # Most of the step is waiting for the answer of a model or a service. It starts no Blender (pictures come from the one page that
+    # all steps share, `headless`), so it takes none of the places that the memory of the computer limits (`runtime.workers_for`).
+    waits: bool = False
     # Pure validation against the state, before a person's answer is taken: what it refuses is said in reply to the answer
     # itself. A person's answer that only `apply` refuses, with a 422, is asked for again.
     validate_decision: Callable[[ResumeDecision, State], None] | None = None
@@ -275,6 +282,8 @@ class GraphSpec:
     output: Callable[[State], dict[str, Any]] | None = None
     # The step of the graph above that waits for the runs of this one.
     parent_node: str | None = None
+    # The step that starts it with `gates.start_children`, when that is not the wait itself.
+    started_by: str | None = None
     # Takes what is said when the run goes back to one of the steps. Without it only the step can be named.
     reopen: ReopenFn | None = None
     # Multiple tasks in this graph may be successive reviews of the same explicit component.

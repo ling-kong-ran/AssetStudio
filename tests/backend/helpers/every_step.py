@@ -195,6 +195,9 @@ class FakePage:
         self.size = {"width": 64, "height": 64}
         self.asked, self.shown = False, None
 
+    def once(self, event: str, call: Any) -> None:
+        """Nobody waits for the page to close here: `close` ends the process."""
+
     def _ask(self) -> None:
         if self.asked:
             return
@@ -661,7 +664,7 @@ def _model_receipt(row, node, state, world):
 
     from core_daemon.workflow.model3d import build_choices, part_views
 
-    if node == "sample_materials":
+    if node in ("sample_materials", "study_samples"):
         from core_daemon import material_center, material_nodes, material_tiles
         from core_daemon.workflow.model3d import material_line
 
@@ -794,17 +797,25 @@ class Run:
                 self.runtime.resume(asked["run_id"], {"interruptId": asked["interrupt_id"], **response}, "app")
         return False
 
+    def unused(self, row: dict[str, Any]) -> bool:
+        """Whether it was started ahead and no step has taken it up, be it still linked to its start or let go."""
+        return bool(registry.get(row["workflow_id"]).graphs[row["graph"]].started_by) and (
+            row["parent_interrupt_id"] is None or self.runtime._ahead(row))
+
     def steps(self) -> dict[tuple[str, str, str], Any]:
-        """What every step wrote the last time it ran, by graph, part and step."""
+        """What every step wrote the last time it ran, by graph, part and step. A part that was started ahead and that no step has
+        asked for is left out, here and in `done`: it is stopped wherever it is when the run finds that it does without it."""
         found, proofs = {}, {}
         for row in self.tree():
+            if self.unused(row):
+                continue
             lineage = self.runtime._lineage(row)
             for before, after in zip(lineage, lineage[1:]):
                 if before.next and before.next[0] != "__start__" and self.runtime._stepped(before, after):
                     old = self.runtime._values(row, before)
                     state = self.runtime._values(row, after)
                     node = before.next[0]
-                    if row["workflow_id"] == "model_3d.standard" and node in {"shape", "compare_views", "sample_materials"}:
+                    if row["workflow_id"] == "model_3d.standard" and node in {"shape", "compare_views", "sample_materials", "study_samples"}:
                         proofs.update(_model_receipt(row, node, state, self.world))
                     found[(row["graph"], row["child_key"] or "", node)] = {
                         key: value for key, value in state.items() if old.get(key) != value
@@ -825,9 +836,10 @@ class Run:
 
     def done(self) -> Counter[tuple[str, str, str]]:
         """How often each step has been saved, by graph, part and step."""
-        parts = {row["run_id"]: (row["graph"], row["child_key"] or "") for row in self.runtime.records.runs(limit=10_000, parents_only=False)}
+        parts = {row["run_id"]: (row["graph"], row["child_key"] or "") for row in self.runtime.records.runs(limit=10_000, parents_only=False)
+                 if not self.unused(row)}
         return Counter((*parts[event["run_id"]], event["node_id"]) for event in self.runtime.records.events(self.id, 0, 1_000_000)
-                       if event["kind"] == "node_done")
+                       if event["kind"] == "node_done" and event["run_id"] in parts)
 
     def unsaved(self) -> Counter[tuple[str, str, str]]:
         """Steps that said they are done, and whose result is not in the saved state yet."""
@@ -1057,7 +1069,8 @@ class Walk:
         visit in the clean run, which has neither our rollbacks nor any of their discarded history."""
         turns = self.turns(self.trap.known[:started], run_id, node)[prior], self.turns(self.trap.known[started:], run_id, node)[0]
         row = self.run.row(run_id)
-        self.replayed.append(((row["graph"], row["child_key"] or "", node), visit_index, _requests(turns[1])))
+        if not self.run.unused(row):  # the undisturbed run stopped that one somewhere else
+            self.replayed.append(((row["graph"], row["child_key"] or "", node), visit_index, _requests(turns[1])))
         first, second = ({asked.place.what: asked for asked in reversed(turn)} for turn in turns)
         for what, asked in first.items():
             if what not in second:
@@ -1189,6 +1202,8 @@ class Walk:
                 raise
             self.halt(place)  # it was still waiting just now
             run.runtime.recover(visit.run_id)
+        if run.row()["status"] == "cancelled":  # the part was started ahead of its wait, and the steps beside it were halted above
+            run.runtime.recover(run.id)
         return self.back(visit)
 
     def passes(self, visit: Visit) -> Visit:

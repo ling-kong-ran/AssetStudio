@@ -10,8 +10,8 @@ from .programs import list_cli_capabilities as list_programs
 from .programs import named_in_run, node_options
 from .reading import Unreadable, Unusable, strict_object
 from .selection import confirmed, selection_for_run
-from .work import Helper, Outside, close, here, resume, who
+from .work import Helper, Outside, Stop, close, here, resume, who
 
-__all__ = ["Helper", "Look", "Message", "Outside", "Patch", "Picture", "Repair", "Tool", "Unreadable", "Unusable", "ask", "ask_once", "cannot_draw", "close", "confirmed", "converse",
+__all__ = ["Helper", "Look", "Message", "Outside", "Patch", "Picture", "Repair", "Stop", "Tool", "Unreadable", "Unusable", "ask", "ask_once", "cannot_draw", "close", "confirmed", "converse",
            "draw", "drawn", "film", "here", "limited", "list_channels", "list_programs", "media_identity", "media_types", "named_in_run", "own_files", "produce", "refuse", "resume",
            "node_options", "run_agent", "run_session", "selection_for_run", "strict_object", "task_for", "tidy", "who"]

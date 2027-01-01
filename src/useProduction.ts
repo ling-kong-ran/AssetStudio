@@ -15,6 +15,8 @@ export interface ProductionAsset {
   motionCategory?: string | null;
   skeletonStandard?: string | null;
   tags?: string[];
+  /** The checks that the model does not pass. A person decided to keep it all the same. */
+  unmet?: string[];
   operation?: Record<string, unknown> | string | null;
   projectId?: string;
   /** Explicit workflow round number when written by a producer. */

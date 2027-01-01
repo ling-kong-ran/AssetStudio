@@ -1352,3 +1352,49 @@ def test_the_person_can_pick_the_backend_on_the_card(store):
     update["sheet"]["cropPath"] = "c.png"
     output = sheets.sheet_output({**state, **update})
     assert (output["backend"], output["sheet"]["path"], output["cropPath"]) == ("meshy", "s.png", "c.png")
+
+
+def handed(tmp_path, details, **changed):
+    state = blueprint_state(tmp_path)
+    state["sheet"]["drawingMethod"] = "projection"
+    rows = [{"id": i, "status": status, "note": f"note {i}"} for i, status in enumerate(details, 1)]
+    state["sheet"]["verdict"] = sheets.verdict_of(
+        sheets.check_blueprint(["roof", "door"], projection=True)({**CHECKLIST, "details": rows, **changed}))
+    return state
+
+
+def test_a_missing_finish_does_not_send_a_projection_back(store, tmp_path):
+    with drawing(store):
+        state = handed(tmp_path, ("yes", "surface"))
+        decision = sheets.judge_blueprint(state)
+        assert decision["action"] == "approve"
+        state.update(sheets.apply_blueprint(state, {**decision, "sourceChannel": "autopilot"}))
+        assert sheets.verified(state["sheet"], component()) and gates.context().doubts
+        told = sheet_camera.surface_reference(state["sheet"])
+        assert "door" in told and "note 2" in told and "roof" not in told
+        with pytest.raises(ValueError):  # a picture can be drawn in any colour
+            sheets.check_blueprint(["roof", "door"])({**CHECKLIST, "details": [
+                {"id": 1, "status": "yes", "note": "x"}, {"id": 2, "status": "surface", "note": "x"}]})
+
+
+@pytest.mark.parametrize("details", [("yes", "no"), ("unsure", "yes")])
+def test_after_the_last_attempt_only_listed_details_may_stay_open(store, tmp_path, details):
+    with drawing(store, max_rework=2):
+        state = handed(tmp_path, details)
+        assert sheets.judge_blueprint(state)["action"] == "revise"  # attempts are left
+        state["round"] = 3
+        decision = {**sheets.judge_blueprint(state), "sourceChannel": "autopilot"}
+        with pytest.raises(Problem):  # a person who approves says so of a drawing that is complete
+            sheets.validate_blueprint({**decision, "sourceChannel": "in_app"}, state)
+        sheets.validate_blueprint(decision, state)
+        done = sheets.apply_blueprint(state, decision)["sheet"]
+        assert done["verdict"]["accept"] is False and sheets.verified(done, component())
+        assert not sheets.verified({**done, "drawingMethod": "picture"}, component())
+        for broken in ({"copies": {**CHECKLIST["copies"], "top": 2}}, {"isolated": {"status": "unsure", "note": "x"}},
+                       {"direction": {"status": "no", "note": "x"}},
+                       {"cameras": {**camera_checks(), "iso": {"status": "no", "note": "x"}}}):
+            bad = {**handed(tmp_path, details, **broken), "round": 3}
+            with pytest.raises(Problem):
+                sheets.judge_blueprint(bad)
+            bad["sheet"]["verdict"]["handedOn"] = True
+            assert not sheets.verified({**bad["sheet"], "approved": True, "verified": True}, component())

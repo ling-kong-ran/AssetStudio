@@ -70,8 +70,32 @@ def trace(camera, placements, projected, side=512):
     return (w, h), labels, nearest, footprint, origin, rays
 
 
+def _around(placements):
+    """For each box the indices of the boxes it lies inside of. What can be seen although it is inside another box shows that
+    the part with the outer box is open there, so that box does not tell what it hides."""
+    frames = [frame(p) for p in placements]
+    signs = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)])
+    found = []
+    for i, (centre, basis, half) in enumerate(frames):
+        corners = centre + (signs * half) @ basis.T
+        found.append(tuple(j for j, (c, b, h) in enumerate(frames)
+                           if j != i and np.prod(h) > np.prod(half) and np.all(np.abs((corners - c) @ b) <= h * (1 + 1e-6))))
+    return found
+
+
 def observe(camera, placements, projected, side=512):
     """Depth-test actual oriented boxes. Clipped projected corners alone are not visible bounds."""
+    result = {}
+    inside = _around(placements)
+    for outer in dict.fromkeys(inside):
+        kept = [i for i in range(len(placements)) if i not in outer]
+        seen = _observe(camera, [placements[i] for i in kept], [projected[i] for i in kept], side)
+        result.update({key: row for key, row in seen.items()
+                       if any(inside[i] == outer and placements[i]["id"] == key for i in kept)})
+    return result
+
+
+def _observe(camera, placements, projected, side):
     hits = trace(camera, placements, projected, side)
     if hits is None:
         return {}

@@ -18,7 +18,8 @@ MASTER_DENSITY = 1024
 TILE_SCALE = (
     f"A new high-poly member repeats its {MASTER_TILE_SIZE} px tile over "
     f"{1000 * MASTER_TILE_SIZE / MASTER_DENSITY:g} mm of local UV distance. Divide that distance by "
-    "the absolute nonzero u or v for the nominal period along that axis. "
+    "the absolute nonzero u or v for the nominal period along that axis. A face larger than the tile shows the same tile again "
+    "and again, so a light, dark or raised spot in it comes back at that distance. "
     f"The {TILE_SAMPLES} px source fields are refined to the output tile with micro detail."
 )
 
@@ -54,10 +55,11 @@ Optional member fields:
 - dependsOn: acyclic list of members whose verified geometry is needed as input. Mounts alone do not delay work.
   Workers are independent. jointDesign:true requests joint work with marked group members with the same prerequisites.
 - mountOn: member IDs every copy contacts. embedIn: IDs allowed to intersect. Other penetration is reported.
-- joint: {parent:hostMemberId,type:hinge|slide|spin,axis:X|Y|Z,origin:[x,y,z],range:[min,max]}.
+- joint: {parent:hostMemberId,type:hinge|slide|spin,axis:X|Y|Z,origin:[x,y,z],range:[min,max],asked:boolean}.
   Parent is a mount. For different supports, add parents:[member or placement ID per copy] in pose order.
   Axis is local before rotation/mirroring. Origin is first copy's world bearing in metres (omit for slide).
-  Range includes zero, in degrees or slide metres (omit for spin). Motion is checked for collisions.
+  Range includes zero, in degrees or slide metres (omit for spin). asked is true when the request states the range. Motion is checked for
+  collisions: a range that was not asked for is reduced to its free part, one that was asked for stays and is reported.
 - thin: boolean. inferred: list of features unseen in the reference.
 
 """
@@ -71,6 +73,20 @@ and micro. surface={} is uniform. Optional surface fields:
   roughness by ~0.1 and slope by ~3 degrees. Positive transmission enables
   volume:[attenuationRGBHex,attenuationDistanceM,thicknessM] independently of opacity.
 """
+
+
+SURFACES_LINE = ' "palette":{"finish_id":["rrggbb",roughness01,metallic01,surface,emission,opacity01,variation]},\n'
+SURFACES_ONLY = (' "surfaces":{"finish_id":{"substance":"...","finish":"...","tone":"..."}},\n', """
+Surfaces: the three texts name the material, its surface treatment and its colour in the user's language. A finish ID is a
+temporary mark of this plan. An independent session designs the appearance from the same concept and brief at the same time. Its
+samples are assigned to these IDs afterwards, using the three texts and the members that carry them. Areas that differ in
+appearance need different IDs. Colour values and surface parameters are not part of this answer.
+""")
+
+
+def finish_ids(design):
+    """The surface marks of a plan, also while their appearance is still being designed elsewhere."""
+    return list(design["surfaces"] if "surfaces" in design else design["palette"])
 
 
 def reference_outline(image):
@@ -114,12 +130,14 @@ def reference_outline(image):
     return {"rim": rim, "openings": [points for i in holes if (points := landmarks(i, 10))]}
 
 
-def lead_request(capacity, most, prior=None, outline=None, organic=False):
+def lead_request(capacity, most, prior=None, outline=None, organic=False, surfaces=False):
     """`capacity`: the jobs that run at the same time. `most`: the members of the whole plan.
-    `organic`: single organic members are planned as modules too, because no website can build them."""
+    `organic`: single organic members are planned as modules too, because no website can build them.
+    `surfaces`: the plan only names its surfaces, their appearance comes from the independent concept study."""
     from .plan import FORM_TYPE_MEANING
 
-    prompt = (REQUEST + PALETTE_GUIDE).replace("{capacity}", str(int(capacity))).replace("{most}", str(most))
+    line, guide = SURFACES_ONLY if surfaces else (SURFACES_LINE, PALETTE_GUIDE)
+    prompt = (REQUEST.replace(SURFACES_LINE, line) + guide).replace("{capacity}", str(int(capacity))).replace("{most}", str(most))
     prompt = prompt.replace("{form_types}", FORM_TYPE_MEANING).replace("{freeform}", "If " + (
         "the primary subject is organic" if organic else "any member of the asset is organic")
         + ", or the brief names the tool or website that is to build a part")
@@ -259,14 +277,25 @@ def member_count(raw):
     return sum(len(rows) for rows in _sections(raw).values())
 
 
+def _appearance(raw):
+    """Either complete values, or names whose values the concept study supplies."""
+    if "surfaces" not in raw:
+        return {"palette": validate_palette(raw.get("palette"))}
+    from ... import material_tiles
+
+    validate_palette_keys(raw["surfaces"])
+    return {"surfaces": {key: material_tiles.designation(words) for key, words in raw["surfaces"].items()}}
+
+
 def expand(raw):
     sections = _sections(raw)
-    palette = validate_palette(raw.get("palette"))
+    appearance = _appearance(raw)
+    palette, = appearance.values()
     titles = {gid: str(raw["modules"][gid].get("title") or gid) for gid in sections}
     parts = [member(row, gid, palette) for gid, rows in sections.items() for row in rows]
     style = str(raw.get("style") or "")
     return {"title": raw.get("title"), "targetLength": raw.get("targetLength"), "parts": parts, "visibleKinds": len(parts), "notes": style}, {
-        "palette": palette,
+        **appearance,
         "titles": titles,
         "style": style,
         "jointAxes": "local",
@@ -335,13 +364,13 @@ def repair_rows(raw, verify, error):
         return None
     try:
         sections = _sections(raw)
-        validate_palette_keys(raw.get("palette"))
+        validate_palette_keys(raw["surfaces"] if "surfaces" in raw else raw.get("palette"))
     except ValueError:
         return None
     try:
-        palette = validate_palette(raw["palette"])
+        palette, = _appearance(raw).values()
     except ValueError:
-        return _repair_palette(raw, verify, error)
+        return None if "surfaces" in raw else _repair_palette(raw, verify, error)
     index = {}
     for gid, rows in sections.items():
         for i, row in enumerate(rows):
@@ -423,7 +452,7 @@ def detail_additions(raw, parts, plan):
     for gid, additions in missing.items():
         if gid not in plan["titles"] or not isinstance(additions, list):
             raise ValueError("missing must map an existing module to member arrays")
-        rows.extend(member(row, gid, plan["palette"]) for row in additions)
+        rows.extend(member(row, gid, finish_ids(plan)) for row in additions)
     return rows, details
 
 

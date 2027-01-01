@@ -804,6 +804,8 @@ def _audit(path, masks, expected_parts, top_orientation, flip_top, iso_mask, dir
             if not defect.startswith("triangle_budget:"):
                 warnings.append(tr("拓扑检查未通过：{defect}", defect=defect))
     uv_quality = check_uvs(path) if textured_prims > 0 else None
+    for defect in (uv_quality or {}).get("warnings", ()):
+        warnings.append(tr("UV 提醒：{defect}", defect=defect))
     if uv_quality and not uv_quality["passed"]:
         for defect in uv_quality["defects"]:
             warnings.append(tr("UV 质量检查未通过：{defect}", defect=defect))

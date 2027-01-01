@@ -406,7 +406,7 @@ def construct(state, *, revisions=None, assignments=None, early=None):
         review = prior["viewReview"]
         if (review["passed"] or not review["faults"] or patches
                 or (prior.get("checks") or {}).get("ok") is not True
-                or (state.get("viewRetries") or {}).get(cid, 0) >= gates.context().policy()["maxRework"]):
+                or part_views.spent(state, cid) >= gates.context().policy()["maxRework"]):
             return None
         task = part_views._correction(state, cid, review, review["faults"])
         if task["stage"] == stage:
@@ -525,7 +525,7 @@ def construct(state, *, revisions=None, assignments=None, early=None):
                 if (key in repairs and not patches and (built[cid].get("checks") or {}).get("ok") is True
                         and any(item["fix"] == "shape" for item in findings["faults"])
                         and any(not sources and other not in built for other, sources in needs.items())
-                        and (state.get("viewRetries") or {}).get(cid, 0) < gates.context().policy()["maxRework"]):
+                        and part_views.spent(state, cid) < gates.context().policy()["maxRework"]):
                     return "repair"
                 # A valid mismatch goes to the local repair gate. It unlocks no consumer of this model.
                 return "reject" if state.get("planWorkers") == "reviewAll" else False

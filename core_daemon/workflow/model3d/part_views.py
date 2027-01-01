@@ -46,6 +46,7 @@ class ViewState(TypedDict, total=False):
     pairedReview: dict[str, Any]
     requiredFeatures: list[dict[str, str]]
     scorePrototype: bool
+    surfacesLater: bool
     report: dict[str, Any]
 
 
@@ -372,8 +373,26 @@ def observation(key, row):
     if row["status"] == "change":
         if row.get("fix") not in ("shape", "mat"):
             raise ValueError(f'{key}: a change needs fix="shape" or "mat".')
-    elif "fix" in row:
-        raise ValueError(f"{key}: only a change may have a fix.")
+        if "priority" in row and row["priority"] not in review_decision.PRIORITIES:
+            raise ValueError(f"{key}: priority must be one of " + ", ".join(review_decision.PRIORITIES))
+    elif "fix" in row or "priority" in row:
+        raise ValueError(f"{key}: only a change may have a fix and a priority.")
+
+
+def finding(view, row, what=None):
+    return {"view": view, "fix": row["fix"], "what": what or row["note"],
+            **({"priority": row["priority"]} if "priority" in row else {})}
+
+
+def sorted_out(rows, later):
+    """What sends the part back. A minor difference is only recorded, an unclassified one is not minor.
+    `later`: the whole model is reviewed afterwards and can change the finishes of all parts at once, so surfaces alone
+    do not send a part back. With a fault of the shape the part is made again anyway, and its surfaces go along."""
+    minor = [row for row in rows if row.get("priority") == "minor"]
+    faults, waiting = [row for row in rows if row.get("priority") != "minor"], []
+    if later and not any(row["fix"] == "shape" for row in faults):
+        faults, waiting = [], faults
+    return {"faults": faults, "passed": not faults, **({"minor": minor} if minor else {}), **({"later": waiting} if waiting else {})}
 
 
 def verdict(raw: dict, extra=()) -> dict:
@@ -387,8 +406,8 @@ def verdict(raw: dict, extra=()) -> dict:
         row = views[key]
         observation(key, row)
         if row["status"] == "change":
-            faults.append({"view": key, "fix": row["fix"], "what": row["note"]})
-    return {"views": views, "faults": faults, "passed": not faults}
+            faults.append(finding(key, row))
+    return {"views": views, **sorted_out(faults, raw.get("surfacesLater") is True)}
 
 
 def _extra_hashes(sheet):
@@ -638,7 +657,7 @@ def _finish_proposal(raw, editable, result, validate):
     if "keepApproved" in raw and (raw["finishScope"] != "shared" or type(raw["keepApproved"]) is not bool):
         raise ValueError("keepApproved is an optional boolean for shared proposals only.")
     edits = raw["palettePatch"]
-    kinds = {f["fix"] for f in result["faults"]}
+    kinds = {f["fix"] for f in (*result["faults"], *result.get("later", ()))}
     mixed = kinds == {"shape", "mat"} and raw.get("shapePatch") and raw["finishScope"] == "local"
     if (not editable or (kinds != {"mat"} and not mixed)
             or not isinstance(edits, dict) or not edits.keys() <= editable.keys()):
@@ -686,11 +705,16 @@ comparison return unclear for that angle.
 Use every pair. For each view describe visible evidence and judge whether a correction is needed for this part in light
 of the stated request. Respond with a JSON object containing "views" keyed by {', '.join(metrics)}. Each value has
 "status" ("match", "change" or "unclear") and "note" (observed details; for a change include the difference and correction).
-Only a change also has "fix" ("shape" for geometry or "mat" for surface).
+Only a change also has "fix" ("shape" for geometry or "mat" for surface) and "priority": "critical" for broken structure or
+motion, "major" for a difference that is seen when the whole model is seen, "minor" for one that is seen only from close up.
+A minor change is kept in the list the user gets, and the part is not made again for it.
 A refinement beyond the requirements does not change the status. A view can list it in "suggestions"
 with "what", "from" ("shape" or "mat"), "optional": true, "priority": "minor" and "kind": "other".
 A missing requirement, visible defect or missing evidence is never a suggestion.
 """
+    if state.get("surfacesLater"):
+        instruction += ('When only "mat" changes remain, this part is not made again. The review of the whole model gets them and can '
+                        "change the finishes of all parts together.\n")
     instruction += MASK_FACTS + " modelAspect is the GLB silhouette width divided by its height. "
     instruction += "(reference/GLB): " + json.dumps(measurements) + "\n"
     instruction += projection_guidance({cid: sheet})
@@ -786,6 +810,7 @@ requested result. Requested changes take priority. Compare what should remain an
             "\nFor material findings expressible as parameter edits, "
             'you can include one palettePatch with finishScope="local" to change only this component, '
             'or finishScope="shared" to change all components bound to the listed finish IDs. '
+            'finishScope is a field of the answer beside palettePatch, and the two are only read together. '
             'For shared proposals, optional "keepApproved":true authorizes a local copy of this entire patch '
             'if it would change a finish already verified on another untouched part. Otherwise conflicting '
             'shared edits go to a separate design decision. '
@@ -831,6 +856,8 @@ requested result. Requested changes take priority. Compare what should remain an
         ctx.log(tr("部件 {id} 的造型、UV 和参考未变，沿用造型验收，逐角检查新材质。", id=cid))
 
     def check(raw):
+        if isinstance(raw, dict):
+            raw = {**raw, "surfacesLater": state.get("surfacesLater") is True}  # from the assignment, never from the answer
         result = verdict(raw, extra)
         if score and "componentScore" in raw:
             value = raw["componentScore"]
@@ -877,6 +904,7 @@ requested result. Requested changes take priority. Compare what should remain an
     report = {**result, "componentId": cid, "sheetSha256": sheet["sha256"], "modelSha256": part["sha256"],
               **({"drawingSourceSha256": sheet["draftSource"]["sha256"]} if "draftSource" in sheet else {}),
               **({"extraSha256": extra} if extra else {}),
+              **({"surfacesLater": True} if state.get("surfacesLater") else {}),
               **({"renderSha256": part["renderSha256"]} if "rendered" in part else {}),
               "overlap": metrics, "measurements": measurements, "studio": studio,
               "comparison": str(board), "comparisonSha256": board_hash}
@@ -887,6 +915,10 @@ requested result. Requested changes take priority. Compare what should remain an
         report["surfaceReadings"] = surface_map.save_readings(folder, report, readings)
     if needed:
         report = master_features.finish(ctx, state, report, files, reference, needed, responses, folder, locator)
+    if report["passed"] and "palettePatch" in report:  # nothing is rebuilt from it here, the review of the whole model gets it
+        report["proposedFinishes"] = report.pop("palettePatch")
+        report.pop("finishScope")
+        report.pop("keepApproved", None)
     if shape_input:
         report["shapeInput"] = shape_input
         if carry:
@@ -916,15 +948,36 @@ def output(state: State) -> dict:
     return state["report"]
 
 
+def released(record: dict) -> bool:
+    """Out of automatic reworks, a part goes on with its open faults. They stay with it, and the whole model is not approved."""
+    return record.get("handedOn") is True and record.get("passed") is False
+
+
+def spent(state, cid) -> int:
+    """How often this part was automatically made again in this run, on whoever's finding. A person's own change starts anew."""
+    return max((state.get("reworks") or {}).get(cid, 0), (state.get("viewRetries") or {}).get(cid, 0))
+
+
+def counted(state, attempts) -> dict[str, int]:
+    """`attempts` restarts with every batch, the count of the run does not."""
+    before = state.get("viewRetries") or {}
+    return {**(state.get("reworks") or {}), **{cid: spent(state, cid) + n - before.get(cid, 0)
+                                               for cid, n in attempts.items() if n > before.get(cid, 0)}}
+
+
+def may_rework(state, cid) -> bool:
+    return spent(state, cid) < gates.context().policy()["maxRework"] or gates.retrying()
+
+
 def trusted(cid: str, sheet: dict, part: dict) -> bool:
     record = part.get("viewReview") or {}
     if (not part.get("sha256") or sheet_camera.from_draft(sheet, part["sha256"])
             or record.get("componentId") != cid or record.get("sheetSha256") != sheet.get("sha256")
-            or record.get("modelSha256") != part.get("sha256") or record.get("passed") is not True
+            or record.get("modelSha256") != part.get("sha256") or not (record.get("passed") is True or released(record))
             or record.get("binding") != sheet.get("binding")):
         return False
     try:
-        return checked_report(cid, {"sheet": sheet, "part": part}, record)["passed"]
+        return checked_report(cid, {"sheet": sheet, "part": part}, record)["passed"] or released(record)
     except Problem:
         return False
 
@@ -1095,7 +1148,7 @@ def dispatch(state: State) -> tuple[State, dict, list[str]]:
         if continued:
             # The module worker needs the original comparison digest and finish
             # scope. Keep the full wave for it, including blocked dependencies.
-            state = {**state, "workQueue": dict(queue), "viewRetries": attempts,
+            state = {**state, "workQueue": dict(queue), "viewRetries": attempts, "reworks": counted(state, attempts),
                      "reviewRevisions": True, "independentWorkers": True}
     active = dependencies.ready(needs, needs.keys() - queue.keys())
     if any(queue[cid].get("stage") == "mesh" for cid in active):
@@ -1178,7 +1231,7 @@ def require_complete(state, *, placed=False):
             evidence.append({**row, "sourceUnchanged": True, "angles": []})
             continue  # the unchanged, unselected source of an explicit edit
         findings = checked_report(cid, given, part.get("viewReview") or {})
-        if not findings["passed"]:
+        if not findings["passed"] and not released(part["viewReview"]):
             raise _missing(cid)
         if "featureSha256" in part["viewReview"] and state.get("inputKind") != "edit":
             source = {"component": state["components"][cid], "sheet": sheet,
@@ -1189,6 +1242,7 @@ def require_complete(state, *, placed=False):
         extra = _extra_hashes(sheet)
         evidence.append({**row, "angles": [*VIEWS, *extra], **({"extraSha256": extra} if extra else {}),
                          **({"drawingSourceSha256": sheet["draftSource"]["sha256"]} if "draftSource" in sheet else {}),
+                         **({"handedOn": True} if released(part["viewReview"]) else {}),
                          "comparisonSha256": part["viewReview"]["comparisonSha256"]})
     return evidence
 
@@ -1204,6 +1258,7 @@ def _bound_locks(state, part):
 
 def _assignment(state, cid):
     from . import inspection
+    from .state import CONCEPT_INPUTS
 
     if state.get("context"):
         from . import edit_views
@@ -1254,6 +1309,7 @@ def _assignment(state, cid):
             **({"finishComparison": baseline} if baseline else {}),
             **({"meshComparison": comparison} if comparison else {}),
             **({"requiredFeatures": needed} if needed else {}),
+            **({"surfacesLater": True} if state.get("modulePlan") and state.get("inputKind") in CONCEPT_INPUTS else {}),
             **({"scorePrototype": True} if needed and state.get("modulePlan") and state.get("conceptPath")
                and _uses_projection(sheet, part) and state.get("inputKind") != "edit" else {}),
             **({k: state[k] for k in ("conceptPath", "conceptSource", "measurement") if state.get(k)}
@@ -1335,11 +1391,11 @@ def _correction(state, cid, report, faults):
 def _reserve_correction(state, cid, report, faults, attempts):
     if not faults:
         raise _missing(cid)
-    tried = attempts.get(cid, 0)
-    if tried >= gates.context().policy()["maxRework"] and not gates.retrying():
+    tried = spent(state, cid)
+    if not may_rework(state, cid):
         raise Problem(422, tr("部件 {id} 返修 {n} 次后仍未通过四视图复核。{why}", id=cid, n=tried, why=feedback(faults)),
                       code="WORKFLOW_VIEWS_MISMATCH")
-    attempts[cid] = tried + 1
+    attempts[cid] = attempts.get(cid, 0) + 1
     return _correction(state, cid, report, faults)
 
 
@@ -1562,7 +1618,7 @@ def _confirm_wider_rework(state, built):
     items = []
     for cid, part in built.items():
         report = part["viewReview"]
-        if cid not in (finish or last["meshRepair"]) or not report["faults"] or (state.get("viewRetries") or {}).get(cid):
+        if cid not in (finish or last["meshRepair"]) or not report["faults"] or released(report) or (state.get("viewRetries") or {}).get(cid):
             continue
         items.append({"id": cid, "label": state["components"][cid]["label"], "status": "warning",
                       "imagePath": report["comparison"], "meta": {"audit": feedback(report["faults"])}})
@@ -1655,6 +1711,13 @@ def wait_views(state: State) -> dict:
         if not faults:
             continue
         job = queue.get(cid) or {}
+        if not may_rework(state, cid):
+            part["viewReview"]["handedOn"] = True
+            if job.get("synchronized"):  # it repeated this very correction
+                del queue[cid]
+            gates.context().log(tr("部件 {id} 已自动返工 {n} 次，仍有问题。保留这一版继续，问题交给整机复核。{why}",
+                                   id=cid, n=spent(state, cid), why=feedback(faults)))
+            continue
         task = _reserve_correction(state, cid, report, faults, attempts)
         if rejected := job.get("rejectedAttempt"):
             if (cid not in recorded or rejected["modelSha256"] != part["sha256"]
@@ -1678,6 +1741,7 @@ def wait_views(state: State) -> dict:
     if not queue and not state.get("deferredViews"):
         require_complete({**state, "built": {**(state.get("built") or {}), **built}})
     return {**retired, "built": built, "viewBatch": [], "earlyViews": [], "workQueue": queue, "viewRetries": attempts if queue else {},
+            "reworks": counted(state, attempts),
             **({"reviewRevisions": True, "independentWorkers": True} if queue else {}),
             **({"finishComparisons": {}} if state.get("finishComparisons") else {}),
             **({"meshComparisons": {k: v for k, v in state["meshComparisons"].items()

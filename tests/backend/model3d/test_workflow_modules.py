@@ -41,6 +41,8 @@ def test_sparse_reference_outline_keeps_notches_and_voids(monkeypatch):
     assert module_plan.reference_outline(Image.new("RGB", (40, 40))) is None
 
 
+# These plans are made after the samples were put on the surfaces, so they give the appearance themselves.
+STUDIED = {"palette": {}, "sources": {}, "versions": {}}
 HARD = {"formType": "hard_surface", "drawingMethod": "picture"}
 
 
@@ -340,7 +342,7 @@ def _reviewed_drawings(state, tmp_path):
 def _jobs(tmp_path, monkeypatch):
     concept = tmp_path / "concept.png"
     Image.new("RGB", (128, 128), (130, 106, 64)).save(concept)
-    state = {"inputKind": "concept", "assetType": "rigid_assembly", "conceptPath": str(concept)}
+    state = {"inputKind": "concept", "surfaceStudy": STUDIED, "assetType": "rigid_assembly", "conceptPath": str(concept)}
     planner = install_cli(monkeypatch, [json.dumps(_plan()), json.dumps({"details": {}, "missing": {}})])
     with run_context(FakeStore(tmp_path)):
         state.update(plan.split(state))
@@ -409,6 +411,7 @@ def test_drawn_concept_uses_the_same_geometry_and_keeps_the_brief(tmp_path, monk
         assert prompt in drawn[0][1] and "Test project guidance" in drawn[0][1]
         with Image.open(state["conceptPath"]) as stored, Image.open(path) as drawn_image:
             assert np.array_equal(stored, drawn_image.convert("RGBA"))
+        state["surfaceStudy"] = STUDIED
         state.update(plan.split(state))
         assert len(planner.calls) == 2 and all(prompt in call["instruction"] for call in planner.calls)
         assert all("image model drew" in call["instruction"] for call in planner.calls)
@@ -419,7 +422,7 @@ def test_drawn_concept_uses_the_same_geometry_and_keeps_the_brief(tmp_path, monk
         delta["components"] = merge(state["components"], delta["components"])
         state.update(delta)
         jobs = plan.part_children(state)
-        assert jobs == plan.part_children({**state, "inputKind": "concept"})
+        assert jobs == plan.part_children({**state, "inputKind": "concept", "surfaceStudy": STUDIED})
         assert all(s["verified"] and s["approved"] for s in state["sheets"].values())
         assert len(jobs) == 4 and all(j["graph"] == "module" for j in jobs)
         for job in jobs:
@@ -446,7 +449,7 @@ def test_too_many_members_take_a_new_plan_and_not_repaired_rows(tmp_path, monkey
     cli = install_cli(monkeypatch, [json.dumps(crowded), json.dumps(_plan()),
                                     json.dumps({"details": {"case": ["a lamp on the roof"]}, "missing": {}, "boxes": {"case_1": box}})])
     with run_context(FakeStore(tmp_path)):
-        update = plan.split({"inputKind": "concept", "assetType": "rigid_assembly", "conceptPath": str(concept)})
+        update = plan.split({"inputKind": "concept", "surfaceStudy": STUDIED, "assetType": "rigid_assembly", "conceptPath": str(concept)})
     assert "6 part types; at most 5 are allowed" in cli.calls[1]["instruction"] and "Repair the listed" not in cli.calls[1]["instruction"]
     assert '"case_1":{"centerYUp":[0.0,1.0,0.0]' in cli.calls[2]["instruction"]
     (case,) = update["components"]["case"]["placements"]
@@ -461,7 +464,7 @@ def test_a_member_without_room_goes_into_the_details_of_its_host(tmp_path, monke
     cli = install_cli(monkeypatch, [json.dumps(_plan()), json.dumps({"details": {}, "missing": {"housing": [lamp]}}),
                                     json.dumps({"details": {"case": ["a round lamp on the front"]}, "missing": {}})])
     with run_context(FakeStore(tmp_path)):
-        update = plan.split({"inputKind": "concept", "assetType": "rigid_assembly", "conceptPath": str(concept)})
+        update = plan.split({"inputKind": "concept", "surfaceStudy": STUDIED, "assetType": "rigid_assembly", "conceptPath": str(concept)})
     lead, look, refused = (call["instruction"] for call in cli.calls)
     assert "at most 5 members" in lead
     assert "room for 0 more members" in look and "there is room for 0" in refused
@@ -488,7 +491,7 @@ def test_a_plan_that_needs_its_own_builders_has_no_more_kinds_than_one_in_module
     lamp = {"missing": [{key: listed[key] for key in ("id", "label", "description", "details", "formType", "drawingMethod", "placements")}]}
     cli = install_cli(monkeypatch, [*modules, too_many, by_part, json.dumps(lamp), json.dumps({"missing": []})])
     with run_context(FakeStore(tmp_path)) as ctx:
-        update = plan.split({"inputKind": "concept", "assetType": "rigid_assembly", "conceptPath": str(concept)})
+        update = plan.split({"inputKind": "concept", "surfaceStudy": STUDIED, "assetType": "rigid_assembly", "conceptPath": str(concept)})
     asked = [call["instruction"] for call in cli.calls]
     if len(modules) > 1:
         assert "room for 1 more members" in asked[1] and "there is room for 1" in asked[2]
@@ -508,7 +511,7 @@ def test_organic_members_that_stay_in_modules_count_like_any_other(tmp_path, mon
     crowded["modules"]["housing"]["members"].append(["dragon", "Dragon", "Coiled dragon", ["scales"], "skin", [[0, 3, 0, 1, 1, 1, 0]], {"formType": "organic", "drawingMethod": "picture"}])
     cli = install_cli(monkeypatch, [json.dumps(crowded), json.dumps(fits), json.dumps({"details": {}, "missing": {}})])
     with run_context(FakeStore(tmp_path)) as ctx:
-        update = plan.split({"inputKind": "concept", "assetType": "rigid_assembly", "conceptPath": str(concept)})
+        update = plan.split({"inputKind": "concept", "surfaceStudy": STUDIED, "assetType": "rigid_assembly", "conceptPath": str(concept)})
     assert "6 part types; at most 5 are allowed" in cli.calls[1]["instruction"]
     assert update["modulePlan"] and len(update["order"]) == update["partLimit"] == 5
     assert [doubt["componentId"] for doubt in ctx.doubts] == ["cover"]
@@ -1017,13 +1020,14 @@ def test_one_shared_review_preserves_independent_evidence_and_repair_scope(tmp_p
         root["built"]["case"]["sha256"] = "mismatch"
         assert set(assembly_review.requested(root, {})[0]) == {"case", "cover"}
         root["built"]["cover"]["attempts"] = 3
+        root["reworks"] = {"cover": 2}
         assert assemble.judge_highpoly(root)["action"] == "approve"
 
 
-@pytest.mark.parametrize("change", ["optional", "legacy", "major", "opening", "placement", "brief", "feature", "score",
+@pytest.mark.parametrize("change", ["optional", "minor", "major", "opening", "placement", "brief", "feature", "score",
                                     "old", "incomplete", "missing_angles", "missing_digest", "duplicate", "unrecorded",
                                     "checks", "interface", "missing", "untyped", "patch", "mixed"])
-def test_only_optional_closeup_refinements_with_current_evidence_leave_rework(change):
+def test_only_minor_issues_with_current_evidence_leave_rework(change):
     from core_daemon.workflow.model3d import part_views
 
     issue = {"componentId": "id", "from": "shape", "what": "additional edge detail", "kind": "other",
@@ -1035,7 +1039,7 @@ def test_only_optional_closeup_refinements_with_current_evidence_leave_rework(ch
     state = {"order": ["id"], "built": {"id": {"sha256": "mesh", "checks": {"ok": True},
                                                "viewReview": {**proof, "passed": True}}},
              "assembly": {"partViews": [record]}, "sheets": {"id": {"sha256": "sheet"}}, "interfaces": {"ok": True}}
-    if change == "legacy":
+    if change == "minor":
         issue.pop("optional")
     elif change == "major":
         issue["priority"] = "major"
@@ -1080,16 +1084,20 @@ def test_only_optional_closeup_refinements_with_current_evidence_leave_rework(ch
         return
     v = assembly_review.validate(raw, scored, lists, state=state)
     reviewed = assembly_review.apply(state, v)
-    assert v["accept"] == (change in ("optional", "score"))
+    small = ("optional", "minor", "placement", "score")
+    assert v["accept"] == (change in small)
     # An unmet assembly brief or interface failure cannot invalidate an unrelated, unchanged part.
-    assert reviewed["id"]["review"]["accept"] == (change in ("optional", "score", "brief", "interface", "placement"))
-    assert bool(assemble._to_rebuild(v)) == (change in ("legacy", "major", "opening", "untyped", "missing", "mixed", "checks"))
+    assert reviewed["id"]["review"]["accept"] == (change in (*small, "brief", "interface"))
+    assert bool(assemble._to_rebuild(v)) == (change in ("major", "opening", "untyped", "missing", "mixed", "checks"))
     summary = assembly_review.breakdown({**state, "verdict": v})
-    assert bool(summary.get("suggestions")) == (change not in ("legacy", "major", "opening", "untyped", "placement"))
+    assert bool(summary.get("suggestions")) == (change not in ("major", "opening", "untyped"))
     if change in ("old", "incomplete", "missing_angles", "missing_digest", "duplicate", "unrecorded"):
         assert summary["unverifiedParts"] == ["id"] and not v["issues"]
+    # A defect that stays is told at the end, an idea beyond the requirements is not one.
+    assert [bool(row.get("remains")) for row in v.get("suggestions") or []] == (
+        [] if change in ("major", "opening", "untyped") else [change in ("minor", "placement")])
     if change == "placement":
-        assert not v["accept"] and not reviewed["id"]["review"]["corrections"]
+        assert not reviewed["id"]["review"]["corrections"]
         assert not assembly_review.requested({**state, "built": reviewed}, {})[0]
     if change == "mixed":
         assert len(v["issues"]) == 1 and v["issues"][0]["priority"] == "major"

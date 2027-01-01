@@ -844,6 +844,13 @@ def snapshot(parts):
                      for key, item in parts.items()})
 
 
+def _still_best(previous, revised):
+    """Whether the plan before a revision agrees with the picture at least as well. The loss weighs all measurements together.
+    The outline of plain boxes alone moves by a few percent when parts go to where they are seen, so it decides only by more."""
+    return (previous["loss"] <= revised["loss"] or previous["iou"] > revised["iou"] + .04
+            or previous["voidCovered"] < revised["voidCovered"] - .04)
+
+
 def calibrate(state, mask, camera, check):
     """Compare bounded camera fits and the previous plan using common measurements."""
     check()
@@ -890,10 +897,8 @@ def calibrate(state, mask, camera, check):
             problems = _blockers(old, length, prior["camera"], previous, obs)
             # Keep the last viable plan unless a revision helps the drawing
             # or resolves an actual structural blocker.
-            if (len(problems) < len(best[3]) or (len(problems) == len(best[3]) and (
-                previous["loss"] <= best[2]["loss"] or previous["iou"] > best[2]["iou"] + .005
-                or previous["voidCovered"] < best[2]["voidCovered"] - .04
-            ))):
+            if (len(problems) < len(best[3])
+                    or (len(problems) == len(best[3]) and _still_best(previous, best[2]))):
                 best = old, prior["camera"], previous, problems
                 evidence.update(selected="previous", iterations=0)
     if not best[3] and not state.get("planFeedback"):

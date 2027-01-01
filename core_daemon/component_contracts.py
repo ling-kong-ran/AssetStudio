@@ -97,6 +97,10 @@ def _normalize_joint(raw: Any) -> dict[str, Any] | None:
         out["range"] = [round(float(rng[0]), 4), round(float(rng[1]), 4)]
     if raw.get("origin") is not None and jtype != "slide":
         out["origin"] = _vec3(raw["origin"], "joint.origin")
+    if "asked" in raw:
+        if type(raw["asked"]) is not bool:
+            raise Problem(422, "joint.asked: true / false")
+        out["asked"] = raw["asked"]
     return out
 
 

@@ -113,10 +113,12 @@ def test_every_step_has_a_stand_in_for_what_it_asks(workflow, shared, tmp_path):
         reference = _reference(name, shared, tmp_path / str(index))
         been[FLOWS[name].kind] |= reference.steps
         met |= reference.met
-    assert not _steps(workflow) - set().union(*been.values())
+    missing = _steps(workflow) - set().union(*been.values())
+    assert not missing, f"no flow gets to {sorted(missing)}"
     for kind, steps in been.items():
         assert not _steps(workflow, kind) - steps, f"the page shows these for a run that is to {kind}, and none got there"
-    assert not set(WORKFLOWS[workflow].graphs) - {"main"} - met, "two parts of the same kind were never at work at the same time"
+    alone = {"main", *(name for name, graph in WORKFLOWS[workflow].graphs.items() if graph.started_by)}  # one for the whole run
+    assert not set(WORKFLOWS[workflow].graphs) - alone - met, "two parts of the same kind were never at work at the same time"
 
 
 @pytest.mark.parametrize("name", _params(name for name, flow in FLOWS.items() if flow.kind != "deliver" and WORKFLOWS[flow.workflow].target))

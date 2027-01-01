@@ -86,16 +86,20 @@ def _editable(folder, maps):
     return graph, images
 
 
-def _swatch(ctx, folder, params, maps, side, density):
-    """A neutral UV sphere under the same two lights as the model inspection viewer."""
+# How often the tile repeats from pole to pole of the sphere that shows it from afar.
+REPEATS = 16
+
+
+def _sphere(ctx, folder, params, maps, side, density, repeats, lights):
+    """A neutral UV sphere under the lights of the model inspection viewer, with the writer that holds its material."""
     from .workflow.model3d import material_views
 
-    # The preview sphere spans one repeat from pole to pole and two around the equator.
+    # The sphere spans `repeats` tiles at their real size from pole to pole and twice as many around the equator.
     # Its tessellation affects the inspection fixture only and never the delivered model.
     v, u = np.mgrid[0:1:65j, 0:1:129j]
     a, b = np.pi * v.ravel(), np.pi * 2 * u.ravel()
     normals = np.column_stack([np.sin(a) * np.sin(b), -np.sin(a) * np.cos(b), np.cos(a)])
-    radius = side / (density * np.pi)
+    radius = repeats * side / (density * np.pi)
     start = np.arange(v.size).reshape(v.shape)[:-1, :-1].ravel()
     step = v.shape[1]
     faces = start[:, None] + [0, step, 1, 1, step, step + 1]
@@ -104,7 +108,7 @@ def _swatch(ctx, folder, params, maps, side, density):
     from .finish_layers import optics
     if layers := optics(params):
         writer.materials[mat].setdefault("extensions", {}).update(layers)
-    writer.primitive(normals * radius, normals, np.column_stack([u.ravel() * 2, v.ravel()]), faces, mat)
+    writer.primitive(normals * radius, normals, np.column_stack([u.ravel() * 2, v.ravel()]) * repeats, faces, mat)
     doc = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
            "meshes": [{"primitives": writer.primitives}], "materials": writer.materials,
            "buffers": [{}], "bufferViews": writer.views, "accessors": writer.accessors,
@@ -114,15 +118,31 @@ def _swatch(ctx, folder, params, maps, side, density):
     path.write_bytes(solid_surfaces._write_maps(doc, writer))
     camera = {"center": [0, 0, 0], "eye": [0, 0, 1], "up": [0, 1, 0], "span": radius * 2.14, "depth": radius}
     frames, _ = material_views.capture(ctx, path, None, file_digest(path),
-                                       {mode: {**camera, "lighting": mode} for mode in ("studio", "soft")}, side)
+                                       {mode: {**camera, "lighting": mode} for mode in lights}, side)
     path.unlink()
+    return frames, writer.materials[mat]
+
+
+def from_afar(ctx, params, side, density):
+    """The sphere with many repeats of the tile under studio light: what a face much larger than one tile looks like."""
+    params = _program(params)
+    color, rough, metal, surface, _, _, variation = params[:7]
+    maps = solid_surfaces.finish_maps(color, rough, metal, surface, variation, side)
+    with tempfile.TemporaryDirectory() as tmp:
+        frames, _ = _sphere(ctx, Path(tmp), params, maps, side, density, REPEATS, ("studio",))
+    return Image.fromarray(frames["studio"][0])
+
+
+def _swatch(ctx, folder, params, maps, side, density):
+    frames, surface = _sphere(ctx, folder, params, maps, side, density, 1, ("studio", "soft"))
     first, second = frames["studio"], frames["soft"]
     if not np.array_equal(first[1], second[1]):
         raise Problem(422, tr("材质样片的两组光照没有覆盖同一表面"))
-    Image.fromarray(np.concatenate((first[0], second[0]), axis=1)).save(folder / "swatch.png")
+    # A dark studio shows nothing behind a surface: one that lets light through is also drawn over a checkerboard.
+    through = [] if first[2] is None else [first[2]]
+    Image.fromarray(np.concatenate((first[0], second[0], *through), axis=1)).save(folder / "swatch.png")
     # The same glTF factors as the swatch, excluding texture indices and the inspection fixture's ID.
-    surface = writer.materials[mat]
-    return {"parameters": params, "density": density,
+    return {"parameters": params, "density": density, "through": bool(through),
             "factors": {k: surface[k] for k in ("emissiveFactor", "extensions", "alphaMode", "alphaCutoff",
                                                 "doubleSided") if k in surface},
             "opacity": surface["pbrMetallicRoughness"].get("baseColorFactor", [1, 1, 1, 1])[3]}

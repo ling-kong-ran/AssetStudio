@@ -90,6 +90,27 @@ def test_clean_mesh_has_no_topology_defects(tmp_path: Path) -> None:
     assert not failed_checks(report) and report["defects"] == []
 
 
+def _beside(shift) -> dict:
+    return _more(CUBE + np.float32(shift), FACES + len(CUBE))
+
+
+def test_solids_that_touch_along_an_edge_are_no_defect(tmp_path: Path) -> None:
+    glb = write_glb_parts(tmp_path / "part.glb", [{"name": "Part", **_beside([1, 1, 0])}])
+    report = check_topology(glb, category="small_prop", platform="pc", require_closed=True)
+    topology = report["metrics"]
+    assert not failed_checks(report) and topology["interiorFaces"] == topology["nonManifoldEdges"] == 0
+
+
+def test_a_wall_or_a_fin_beside_a_touching_solid_is_still_found(tmp_path: Path) -> None:
+    both = _beside([1, 1, 0])
+    wall = {**both, "faces": np.vstack([both["faces"], np.uint32(PARTITION)])}
+    fin = {"positions": np.vstack([both["positions"], np.float32([FIN])]), "faces": np.vstack([both["faces"], np.uint32([[2, 6, 16]])])}
+    for part, check in ((wall, "interior_faces"), (fin, "non_manifold_edges")):
+        glb = write_glb_parts(tmp_path / f"{check}.glb", [{"name": "Part", **part}])
+        report = check_topology(glb, category="small_prop", platform="pc", require_closed=False)
+        assert check in failed_checks(report)
+
+
 def test_closed_winding_reuses_welds_and_keeps_shells_separate(monkeypatch):
     pts, faces = _unit_cube_indexed()
     # Opposite winding in components sharing just one corner. Reindex all

@@ -24,7 +24,7 @@ type Entry = {
 type HistoryRow = { editId: string; version: Recipe; slots: string[]; surfaces: { node: number; primitive: number }[] };
 type Inventory = { sha256: string; surfaces: Entry[]; snapshotEditId?: string; sourceHistory: HistoryRow[]; warnings?: string[] };
 type Recipe = { id: string; name: string; createdAt: number; files: Record<string, string>; side: number; parent?: string;
-  swatch?: string; tile?: { designation: { substance: string; finish: string; tone: string }; parameters: unknown[]; density: number } };
+  swatch?: string; tile?: { designation: { substance: string; finish: string; tone: string }; parameters: unknown[]; density: number; through?: boolean } };
 type Listing = { items: Recipe[]; skipped: number };
 type Version = Recipe & {
   graph: object; images: string[]; prompt: string; baked: string[]; reused: string[]; openedSnapshot: boolean;
@@ -201,6 +201,7 @@ export default function MaterialCenter({ model, onPick, close }: MaterialsProps 
   const swatch = studying && <div className="mc-hero mc-swatch">
     <DaemonImage src={route(version.id, "swatch")} alt={t("材质样片")} />
     <span>{LIGHTING_PRESETS.studio.label}</span><span>{LIGHTING_PRESETS.soft.label}</span>
+    {version.tile?.through && <span>{t("透光")}</span>}
   </div>;
   const history = inventory?.sourceHistory?.filter(row => !target ||
     row.surfaces.some(s => s.node === target.node && s.primitive === target.primitive));

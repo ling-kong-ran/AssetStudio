@@ -123,7 +123,9 @@ export async function open({ size, mesh, sha256, locator }: Input) {
   const png = (camera: THREE.Camera) => {
     renderer.render(scene, camera);
     const gl = renderer.getContext();
-    if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw Error("WebGL failed to render the model");
+    if (gl.isContextLost()) throw Error("WebGL context lost");
+    const error = gl.getError();
+    if (error !== gl.NO_ERROR) throw Error(`WebGL failed to render the model (error ${error})`);
     return canvas.toDataURL("image/png");
   };
   return {

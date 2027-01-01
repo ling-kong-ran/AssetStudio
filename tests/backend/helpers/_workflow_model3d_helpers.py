@@ -18,6 +18,7 @@ from core_daemon.workflow import gates, registry
 from core_daemon.workflow.model3d import deliver_steps
 from core_daemon.workflow.records import Records
 from core_daemon.workflow.runtime import RunCtx
+from core_daemon.workflow.types import Cancelled
 
 
 class FakeStore:
@@ -150,6 +151,9 @@ class FakeCtx:
         self.max_rework = max_rework
         self.doubts: list[dict[str, Any]] = []
         self.marks: set[str] = set()
+        self.started: list[dict[str, Any]] = []  # by `gates.start_children`
+        self.peeked: dict[tuple[str, str], dict[str, Any]] = {}  # what those have saved so far
+        self.waited_for: Callable[[], bool] = lambda: True
         self.logs: list[str] = []
         self.spent_tokens = 0
         self.unsure: set[str] = set()  # keys of `once` whose action was cut off by a crash
@@ -161,7 +165,8 @@ class FakeCtx:
                 functools.partial(method, self) for method in (RunCtx.once, RunCtx.kept, RunCtx.mark, RunCtx.marked))
 
     def check_cancelled(self) -> None:
-        pass
+        if self.cancel.is_set():
+            raise Cancelled()
 
     def log(self, text: str, **data: Any) -> None:
         self.logs.append(text)
@@ -189,6 +194,18 @@ class FakeCtx:
 
     def policy(self) -> dict[str, Any]:
         return {"mode": self.mode, "stops": {}, "maxRework": self.max_rework, "spendCap": {}}
+
+    def start_children(self, specs: list[dict[str, Any]]) -> None:
+        self.started.extend(specs)
+
+    def stop_started(self, graph: str, key: str) -> None:
+        self.started[:] = [spec for spec in self.started if (spec["graph"], spec["key"]) != (graph, key)]
+
+    def peek_started(self, graph: str, key: str) -> dict[str, Any]:
+        return self.peeked.get((graph, key), {})
+
+    def awaited(self) -> bool:
+        return self.waited_for()
 
     def unattended(self) -> bool:
         return self.mode == "auto"

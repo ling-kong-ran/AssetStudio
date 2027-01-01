@@ -1550,7 +1550,7 @@ def module_maps(state):
 
 
 # Revision 1 lacked tile applicability and optical checks. Revision 2 did not retain metric identifiers.
-CHECK_VERSION = 3
+CHECK_VERSION = 4
 
 
 def _check_source(part):
@@ -1572,7 +1572,7 @@ def _check_member(cid, draft, row, platform, *, asset_type: str = "rigid_assembl
     metrics = {}
     for tag, result in (("topology", topology), ("uv", uv)):
         for test in result["checks"]:
-            if not test["passed"]:
+            if not test["passed"] and not test.get("advisory"):
                 problems.append(f"{tag}: {test['name']} {test['detail']}")
                 failed_metrics.append([tag, test["name"]])
         metrics[tag] = result["metrics"]
@@ -1670,7 +1670,7 @@ def renew_checks(state, ctx):
         # Only the original complete module reports lacked a source tag. Unknown checks stay blocking.
         fitted = _fitted_contacts(state, cid, part)
         if not fitted and "source" in checks and (not part.get("sha256") or not part.get("constructionSha256")
-                                   or checks["source"] != {**_check_source(part), "version": 2}):
+                                   or checks["source"] not in [{**_check_source(part), "version": v} for v in (2, 3)]):
             continue
         if (not {"topology", "uv"} <= (checks.get("metrics") or {}).keys()
                 or not checks.get("faults") or any(f.get("id") not in {"module", "dry_run_contacts"} for f in checks["faults"])):

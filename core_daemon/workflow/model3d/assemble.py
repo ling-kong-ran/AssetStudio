@@ -17,11 +17,12 @@ import numpy as np
 from PIL import Image
 
 from ... import ai, assembly_interfaces, component_assembly, quality_render, solid_surfaces
+from ...const import const
 from ...i18n import tr
 from ...store import Problem, file_digest
 from .. import gates, inputs, media_review, procs
 from ..types import InterruptRequest, ResumeDecision
-from . import blockout, inspection, outline_review, review_decision
+from . import blockout, inspection, outline_review, part_views, review_decision
 from .state import CONCEPT_INPUTS, concept_context, modelling_brief
 
 logger = logging.getLogger(__name__)
@@ -151,8 +152,13 @@ def save_stage(ctx, state, path, node):
                                  operation={"type":"workflow", "node":node, "workflowIntermediate":True})
 
 
+# Any edit of a mesh moves the measured overlap a little. A growth of less than this is the same contact.
+_SAME_OVERLAP_PCT = .5
+
+
 def regressed_contacts(before, after, changed, previous, candidates):
-    """Compare each measured interface. A pre-existing conflict on another pair is not a waiver."""
+    """Compare each measured interface. A pre-existing conflict on another pair is not a waiver.
+    A gap is worse when it grew by more than the distance that counts as touching."""
     def identity(row):
         return (frozenset((row["member"], row["peer"])), row["kind"],
                 frozenset(row.get("nodes") or ()), row.get("clearanceState"))
@@ -170,7 +176,8 @@ def regressed_contacts(before, after, changed, previous, candidates):
     affected = set()
     for row in after["conflicts"]:
         key = identity(row)
-        if key not in baseline or extent(row) > baseline[key]:
+        same = row["toleranceM"] if row["kind"] == "mount_gap" else _SAME_OVERLAP_PCT
+        if key not in baseline or extent(row) > baseline[key] + same:
             affected.update(key[0].intersection(changed))
     for cid in tuple(affected):
         old, new = previous.get(cid) or {}, candidates[cid]
@@ -609,7 +616,9 @@ def _repair_interfaces(ctx, state, assembly, report):
     update: dict[str, Any] = {"interfaces": report}
     if (state.get("modulePlan") and assembly.get("procedural") and state.get("inputKind") in CONCEPT_INPUTS
             and not run_edits(ctx) and ctx.unattended()):
-        if not report.get("ok") or (_initial_alignment(state) and (report.get("joints") or {}).get("motionMargins")):
+        motion = report.get("joints") or {}
+        if (not report.get("ok") or any("narrowedFrom" in j for j in motion.get("joints") or [])
+                or (_initial_alignment(state) and motion.get("motionMargins"))):
             from . import placement_fit
             try:
                 improved = placement_fit.resolve(state,report,ctx)
@@ -865,7 +874,7 @@ def _selection_evidence(state, sha):
         # A legacy checklist with no digest supplies no feature evidence. Its missing observations must
         # all have been made against the selected GLB by the camera reviewer. Never ignore a conflicting
         # digest or a negative decision, even when a different reviewer found no remaining fault.
-        row["passed"] = bool((part.get("checks") or {}).get("ok") is True and not remaining
+        row["passed"] = bool((part.get("checks") or {}).get("ok") is True and not remaining and not row.get("handedOn")
                              and review_decision.accepted(review)
                              and (review.get("sha256") == part["sha256"]
                                   or ("sha256" not in review and (part.get("viewReview") or {}).get("featureProof")))
@@ -1174,7 +1183,7 @@ def _turntable(ctx, state, views):
         if not path.is_file() or file_digest(path) != info["sha256"]:
             raise Problem(422, tr("审片文件已变更，请重新渲染"), code="WORKFLOW_RENDER_FAILED")
     result = review.assess(ctx.run_dir / files["review"]["src"], count=count, rate=fps, goal=state.get("prompt", ""),
-                           references=state.get("pictures"), views=views,
+                           references=state.get("pictures"), views=views, parts=_frame_targets(state), stages=("shape", "mat"),
                            scope="The camera orbits the static high-poly assembly at fixed scale around a fixed centre. "
                                  "The orbit shows the GLB with the model viewer's materials and studio lighting. "
                                  "The six fixed diffuse views show geometry and base colour, not optical properties. "
@@ -1346,7 +1355,7 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
                       for j in joints.get("joints") or [] if j.get("verified") and j.get("hits")]
         if collisions:
             instruction += ("\nMeasured joint collisions: a part cannot move through its whole declared range, because the obstacle is in the "
-                            "way. The range was asked for and stays. " + json.dumps(collisions))
+                            "way. These ranges stay as declared. " + json.dumps(collisions))
         instruction += (
             "\nThese are the actual placements in metres, Y up, +Z front. Use them for counts. "
             "A hidden copy is not missing. When something is in the wrong place, give a placement issue of its component, "
@@ -1435,6 +1444,18 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
             raise _review_changed()
         verdict["reviewInputs"] = bound
     verdict["mediaReview"] = reviewed
+    # What only shows while the model turns goes the same way back as what the still views show.
+    verdict["issues"] = [*(verdict.get("issues") or []), *(
+        {"componentId": row["part"], "from": row["from"], "what": row["what"], "priority": "major"}
+        for row in reviewed.get("changes") or [])]
+    # A part that went on with open faults is not approved by a look at the whole.
+    open_rows = [{"componentId": cid, "from": row["fix"], "what": row["what"], "source": "partReview",
+                  **({"priority": row["priority"]} if "priority" in row else {})}
+                 for cid, part in (state.get("built") or {}).items()
+                 if part and part_views.released(part.get("viewReview") or {}) for row in part["viewReview"]["faults"]]
+    if open_rows:
+        verdict["issues"] += open_rows
+        verdict["accept"] = False
     if reviewed["decision"] in ("revise", "unavailable") or (
             reviewed["decision"] == "skipped" and state["assembly"].get("inspection") and not state.get("masterOnly")):
         verdict["accept"] = False
@@ -1542,9 +1563,9 @@ def review_highpoly(state: dict[str, Any]) -> InterruptRequest:
     if verdict.get("unverifiedParts"):
         notes.append(tr("这些部件未通过复核：{names}", names="、".join(verdict["unverifiedParts"])))
     if needs_decision and gates.current() is not None:
-        limit = _max_rework()
-        if int(state.get("reviewRound") or 0) >= limit:
-            details["reworkLimitReached"] = limit
+        done = int(state.get("reviewRound") or 0)
+        if done >= min(_max_rework(), const("model3d.review_rounds")):
+            details["reworkLimitReached"] = done
     local_fit = verdict.get("localFit")
     placement_fit = {}
     if local_fit and verdict.get("placementUpdates"):
@@ -1612,6 +1633,20 @@ def rework_targets(state: dict[str, Any], decision: ResumeDecision, rows: dict[s
     return chosen
 
 
+def _within_round(state, verdict, rows, moves):
+    """What the next automatic round may still do. Past the usual number of rounds only what no shipped model may have."""
+    done, limit = int(state.get("reviewRound") or 0), _max_rework()
+    if done >= limit:
+        return {}, {}
+    if done < const("model3d.review_rounds"):
+        return rows, moves
+    from . import assembly_review
+
+    rows = {cid: issues for cid, issues in rows.items() if assembly_review.severe(state, verdict, cid, issues)}
+    placed = [issue for issue in verdict.get("issues") or [] if issue["from"] == "placement"]
+    return rows, moves if (state.get("interfaces") or {}).get("ok") is False or assembly_review._critical(placed) else {}
+
+
 def judge_highpoly(state: dict[str, Any]) -> ResumeDecision:
     verdict = _checked_verdict(state, state.get("verdict") or {})
     if verdict.get("accept"):
@@ -1631,7 +1666,8 @@ def judge_highpoly(state: dict[str, Any]) -> ResumeDecision:
                 raise Problem(422, tr("部件 {id} 的材质返工记录与制作次数不符，请核对存档。", id=cid))
             if any(issue["from"] == "shape" for issue in issues):
                 attempts -= transfers
-            if attempts <= limit:
+            used = state["reworks"].get(cid, 0) if "reworks" in state else attempts - 1  # older runs did not count them
+            if used < limit:
                 eligible[cid] = issues
         rows = eligible
         from . import assembly_review
@@ -1642,7 +1678,8 @@ def judge_highpoly(state: dict[str, Any]) -> ResumeDecision:
             and assembly_review.stalled(state) and (state.get("interfaces") or {}).get("ok")
             and not assembly_review._critical(verdict.get("issues") or [])):
         moves = {}
-    if (rows or moves) and int(state.get("reviewRound") or 0) < _max_rework():
+    rows, moves = _within_round(state, verdict, rows, moves)
+    if rows or moves:
         # No design change was requested. A known compiler repair uses the same
         # verified sources as the manual action, within this round's budget.
         if (rows and not moves and not verdict.get("palettePatch") and not verdict.get("missing")
@@ -1946,6 +1983,8 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
                 **({"finishBindings": forks} if forks else {}),
                 "buildFrom": "shape" if any(s in ("shape", "uv") for s in starts.values()) else "mat",
                 "reviewRound": round_no,
+                "reworks": {**(state.get("reworks") or {}), **{
+                    cid: part_views.spent(state, cid) + 1 if automatic else 0 for cid in chosen if cid not in transfers}},
                 "history": [{"node": "highpoly", "decision": "revise" if chosen else ("reposition" if moves else "approve"),
                              "rebuild": chosen, "moved": sorted(moves or {}),
                              **({"localFit": verdict["localFit"]} if moves and verdict.get("localFit") else {}),
@@ -1978,8 +2017,12 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
                 unverified = [p["id"] for p in evidence["parts"] if p.get("passed") is False]
                 refused = {**verdict, "accept": False, **({"unverifiedParts": unverified} if unverified else {})}
                 return {"passed": False, "verdict": refused, "history": [approval]}
+        _tell_small(state)
         return {"passed": True, "history": [approval]}
     ctx = _ctx()
+    if state.get("masterOnly"):
+        from .deliver_steps import say_unseen
+        say_unseen(ctx, decision, "highpoly", tr("整机复核"))
     # A person accepts the model in front of them. Only the judge, out of reworks, goes back to the best one, and not to one
     # without a part that a person has accepted since.
     best = _best_assembly(state) if decision.get("sourceChannel") == "autopilot" else {}
@@ -2010,7 +2053,26 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
             update["interfaces"] = best["interfaces"]
             if best.get("components"):
                 update["components"] = best["components"]
+    _tell_small({**state, **update})
     return update
+
+
+def _tell_small(state):
+    """What did not send anything back is still said: minor differences and ranges that had to be narrowed."""
+    rows = [(row["componentId"], row["what"]) for row in (state.get("verdict") or {}).get("suggestions") or [] if row.get("remains")]
+    for cid, part in (state.get("built") or {}).items():
+        part = part or {}
+        rows += [(cid, row["what"]) for row in (part.get("viewReview") or {}).get("minor") or []]
+        rows += [(cid, row["what"]) for row in (part.get("review") or {}).get("suggestions") or [] if row.get("remains")]
+    told = [(cid, tr("轻微问题，没有为它返工：{what}", what=what)) for cid, what in dict.fromkeys(rows)]
+    owners = (state.get("assembly") or {}).get("owners") or {}
+    for joint in ((state.get("interfaces") or {}).get("joints") or {}).get("joints") or []:
+        if "narrowedFrom" in joint:
+            told.append((owners.get(joint["name"], joint["name"]), tr(
+                "活动关节 {node} 原定范围 {wide} 会碰到别的部件，已收到不会碰撞的 {clear}",
+                node=joint["name"], wide=joint["narrowedFrom"], clear=joint["range"])))
+    for cid, what in told:
+        _ctx().doubt({"componentId": cid, "what": what, "nodeId": "highpoly"})
 
 
 def route_highpoly(state: dict[str, Any]) -> str | None:

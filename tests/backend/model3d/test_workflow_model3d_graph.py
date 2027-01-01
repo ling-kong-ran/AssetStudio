@@ -56,7 +56,7 @@ def test_the_steps_shown_to_a_person_follow_hidden_fanout_and_join():
     assert DEFN.graphs["views"].progress_by_component
     nodes = {n["id"]: n for n in _definition_shape(DEFN)["nodes"]}
     assert {name: nodes[name]["nextNodes"] for name in ("split", "blockout", "blueprint", "arc", "budget", "partreview", "module_review")} == {
-        "split": ["blockout"], "blockout": ["sample_materials", "draw", "compare_views"], "blueprint": ["contract", "make", "module_shape", "shape", "uv"],
+        "split": ["blockout", "match_surfaces"], "blockout": ["compare_views", "bind_materials"], "blueprint": ["contract", "make", "module_shape", "shape", "uv"],
         "arc": ["budget"], "budget": ["repair"],
         "partreview": ["compare_views"], "module_review": ["compare_views"]}
     assert set(nodes["contract"]["nextNodes"]) == {"shape", "uv", "module_shape"} and "arc" in nodes["intake"]["nextNodes"]
@@ -64,6 +64,11 @@ def test_the_steps_shown_to_a_person_follow_hidden_fanout_and_join():
         "blueprint": ["blockout", "sample_materials", "draw"], "blockout": ["split"], "module_review": ["blockout", "module_shape"]}
     assert "module_shape" in nodes["highpoly"]["returnsTo"] and "wait_parts" not in nodes["highpoly"]["returnsTo"]
     assert "retopo" in nodes["qa"]["returnsTo"]
+    # The surfaces are made beside the plan and meet it where they are assigned.
+    assert "study_surfaces" in nodes["intake"]["nextNodes"] and "split" in nodes["intake"]["nextNodes"]
+    assert nodes["study_review"]["nextNodes"] == ["bind_materials"] and nodes["study_review"]["returnsTo"] == ["study_samples"]
+    assert nodes["match_surfaces"]["nextNodes"] == ["bind_materials"]
+    assert nodes["bind_materials"]["nextNodes"] == ["sample_materials", "draw"]
     assert [s.id for graph in DEFN.graphs.values() for s in graph.nodes if s.by == "paid"] == ["website"]
 
 
@@ -261,6 +266,8 @@ def _fake_definition(concept_path: str, **real):
             "assetType": s.get("assetType") or RIGID["assetType"],
             "components": {c: planned(c, "hard_surface") for c in ("gate", "wall")},
             "order": ["gate", "wall"], "targetLength": 4.0, "planRound": 1},
+        "study_surfaces": lambda s: {"palette": {}, "sources": {}, "round": 0, "revise": []},
+        "study_samples": lambda s: {"versions": {}},
         "draw": draw,
         "compare_views": verify,
         "sheetcheck": lambda s: {"sheet": {**s["sheet"], "check": {"ok": True, "reasons": []}}},
@@ -274,7 +281,7 @@ def _fake_definition(concept_path: str, **real):
         "arc": lambda s: {"master": {"assetId": "m1"}},
         "pack": lambda s: {"passed": True},
     }
-    own_gates = {"intake", "budget", "split", "contract", "draw", "sheetcheck", "blueprint", "compare_views"}
+    own_gates = {"study_surfaces", "study_samples", "study_review", "intake", "budget", "split", "contract", "draw", "sheetcheck", "blueprint", "compare_views"}
 
     def fake(spec):
         if spec.id in ("wait_sheets", "wait_parts", "wait_views") or real.get(spec.id, spec.id) is None:
@@ -351,7 +358,7 @@ def test_four_real_views_before_a_dependent_part_may_start(runtime, concept, mod
     def built(s):
         cid = s["component"]["id"]
         if cid == "link":
-            assert asked.count("frame") == 2
+            assert asked.count("frame") == (2 if automatic else 1)
             assert s["dependencyViews"] == {"frame": boards["frame"]}
         else:
             assert not s.get("dependencyViews")
@@ -391,14 +398,11 @@ def test_four_real_views_before_a_dependent_part_may_start(runtime, concept, mod
         return runtime.records.run(run_id)["status"] in ("completed", "failed", "cancelled")
 
     wait_for(ended, 60)
-    if not automatic:
-        assert runtime.records.run(run_id)["status"] == "failed"
-        assert sorted(calls) == sorted(asked) == ["cap", "frame"]
-        runtime.recover(run_id)
-        wait_for(ended, 60)
     final = runtime.records.run(run_id)
     assert final["status"] == "completed", (final.get("error"), calls, asked)
-    assert sorted(calls) == sorted(asked) == ["cap", "frame", "frame", "link"]
+    assert sorted(calls) == sorted(asked) == ["cap", "frame", *(["frame"] if automatic else []), "link"]
+    record = runtime._graph(final).get_state(runtime._config(run_id)).values["built"]["frame"]["viewReview"]
+    assert (record["passed"], record.get("handedOn")) == ((True, None) if automatic else (False, True))
     assert calls[-1] == asked[-1] == "link"
     assert sorted(c["child_key"] for c in runtime.records.children(run_id) if c["graph"] == "sheet") == sorted(names)
 
@@ -472,7 +476,7 @@ def test_early_shape_repair_is_checked_before_any_consumer(runtime, concept, tmp
             assert row["previous"]["sha256"] == plan._file_sha(initial)
             assert row["start"] == "shape" and "top (shape): missing detail" in row["request"]
         if cid == "link":
-            assert technically_valid and reviewed.count("frame") == 2
+            assert reviewed.count("frame") == (2 if technically_valid else 1)
             assert set(row["dependencyViews"]) == {"frame"}
         built.append(cid)
         mesh = updated if repair else initial
@@ -502,13 +506,14 @@ def test_early_shape_repair_is_checked_before_any_consumer(runtime, concept, tmp
     _answer(runtime, item, "approve")
     wait_for(lambda: runtime.records.run(rid)["status"] in ("completed", "failed"), 60)
     final = runtime.records.run(rid)
+    assert final["status"] == "completed", final.get("error")
+    assert sorted(built) == ["frame", "frame", "link", "waiting"]
+    record = runtime._graph(final).get_state(runtime._config(rid)).values["built"]["frame"]
     if technically_valid:
-        assert final["status"] == "completed", final.get("error")
-        assert sorted(built) == sorted(reviewed) == ["frame", "frame", "link", "waiting"]
-    else:
-        assert final["status"] == "failed", final.get("error")
-        assert "frame" in str(final["error"]) and "missing detail" in str(final["error"])
-        assert "link" not in built and reviewed.count("frame") == 1
+        assert sorted(reviewed) == ["frame", "frame", "link", "waiting"] and record["viewReview"]["passed"]
+    else:  # the repair was no usable mesh: the version before it goes on with its open fault
+        assert record["sha256"] == plan._file_sha(initial) and record["viewReview"]["handedOn"]
+        assert "missing detail" in record["viewReview"]["faults"][0]["what"]
 
 
 @pytest.mark.parametrize("linked", [False, True])
@@ -991,7 +996,7 @@ def test_a_person_sees_what_was_taken_over_and_every_part_gets_it(runtime, store
     moments = len(taken["pictures"]) - 1
     assert any(f"1 张参考图、{moments} 个视频画面" in str(row) for row in runtime.records.events(run_id))
     children = runtime.records.children(run_id)
-    assert {child["graph"] for child in children} == {"sheet", "build", "views"}
+    assert {child["graph"] for child in children} == {"study", "sheet", "build", "views"}
     assert all(child["input"]["pictures"] == taken["pictures"] for child in children)
 
 

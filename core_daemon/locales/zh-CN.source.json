@@ -1278,6 +1278,24 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
+  "UV 提醒，不影响交付：{defect}": {
+    "text": "UV 提醒，不影响交付：{defect}",
+    "params": [
+      "defect"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/deliver_steps.py"
+    ]
+  },
+  "UV 提醒：{defect}": {
+    "text": "UV 提醒：{defect}",
+    "params": [
+      "defect"
+    ],
+    "files": [
+      "core_daemon/delivery_audit.py"
+    ]
+  },
   "UV 无法检查：{reason}": {
     "text": "UV 无法检查：{reason}",
     "params": [
@@ -5875,6 +5893,12 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "从概念图设计材质": {
+    "text": "从概念图设计材质",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
   "从组件 {name} 的未通过稿继续修改，保留其他已通过的结果": {
     "text": "从组件 {name} 的未通过稿继续修改，保留其他已通过的结果",
     "params": [
@@ -7070,6 +7094,12 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "制作材质样片": {
+    "text": "制作材质样片",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
   "制作模型": {
     "text": "制作模型",
     "files": [
@@ -7897,6 +7927,12 @@
       "core_daemon/ai/agent_pictures.py"
     ]
   },
+  "可编辑材质、贴图与双光照样片": {
+    "text": "可编辑材质、贴图与双光照样片",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
   "可编辑的特效文件和引擎包": {
     "text": "可编辑的特效文件和引擎包",
     "files": [
@@ -7949,6 +7985,18 @@
     ],
     "files": [
       "core_daemon/sound_design/measure.py"
+    ]
+  },
+  "各表面使用的材质版本": {
+    "text": "各表面使用的材质版本",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "各表面对应的样片": {
+    "text": "各表面对应的样片",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
   "合并动作段后方案有冲突：{problem}": {
@@ -8053,6 +8101,12 @@
     "files": [
       "core_daemon/component_inspection.py",
       "core_daemon/delivery_audit.py"
+    ]
+  },
+  "后面的步骤已经在等材质，停止继续修改，使用上一次验收过的样片": {
+    "text": "后面的步骤已经在等材质，停止继续修改，使用上一次验收过的样片",
+    "files": [
+      "core_daemon/workflow/model3d/material_line.py"
     ]
   },
   "向上滚动": {
@@ -9586,6 +9640,12 @@
     "text": "密码、验证码和银行卡只能由你自己填写",
     "files": [
       "core_daemon/website_task.py"
+    ]
+  },
+  "对应材质与表面": {
+    "text": "对应材质与表面",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
   "对照参考再改一轮": {
@@ -14717,6 +14777,12 @@
       "core_daemon/game_asset.py"
     ]
   },
+  "材质制作": {
+    "text": "材质制作",
+    "files": [
+      "core_daemon/workflow/model3d/material_line.py"
+    ]
+  },
   "材质尚未验收，请先核对样片": {
     "text": "材质尚未验收，请先核对样片",
     "files": [
@@ -14770,11 +14836,36 @@
       "core_daemon/material_center.py"
     ]
   },
+  "材质通过验收，已入库：{name}": {
+    "text": "材质通过验收，已入库：{name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/material_line.py"
+    ]
+  },
   "材质配方": {
     "text": "材质配方",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/model3d/surface.py"
+    ]
+  },
+  "材质需要修改：{name}（{why}）": {
+    "text": "材质需要修改：{name}（{why}）",
+    "params": [
+      "name",
+      "why"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/material_line.py"
+    ]
+  },
+  "材质验收": {
+    "text": "材质验收",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
   "查看现场": {
@@ -14840,6 +14931,13 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/sheets.py"
+    ]
+  },
+  "核对样片与表面": {
+    "text": "核对样片与表面",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py",
+      "core_daemon/workflow/model3d/material_line.py"
     ]
   },
   "核对结论": {
@@ -16830,6 +16928,17 @@
     "text": "活动关节",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
+    ]
+  },
+  "活动关节 {node} 原定范围 {wide} 会碰到别的部件，已收到不会碰撞的 {clear}": {
+    "text": "活动关节 {node} 原定范围 {wide} 会碰到别的部件，已收到不会碰撞的 {clear}",
+    "params": [
+      "clear",
+      "node",
+      "wide"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/assemble.py"
     ]
   },
   "活动关节 {node} 在声明范围 {decl} 内撞击 {other}（无碰撞范围仅 {clear}）": {
@@ -18882,6 +18991,12 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "等其他占内存的步骤做完再开始": {
+    "text": "等其他占内存的步骤做完再开始",
+    "files": [
+      "core_daemon/workflow/runtime.py"
+    ]
+  },
   "等待各段动作": {
     "text": "等待各段动作",
     "files": [
@@ -18896,6 +19011,12 @@
   },
   "等待四视图": {
     "text": "等待四视图",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "等待材质制作": {
+    "text": "等待材质制作",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
     ]
@@ -20528,6 +20649,22 @@
     "files": [
       "core_daemon/workflow/kinds/person.py",
       "core_daemon/workflow/package/build.py"
+    ]
+  },
+  "表面 {surface} 使用材质 {name}": {
+    "text": "表面 {surface} 使用材质 {name}",
+    "params": [
+      "name",
+      "surface"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/material_line.py"
+    ]
+  },
+  "表面参数与命名": {
+    "text": "表面参数与命名",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
   "表面测量失败：{reason}": {
@@ -22213,6 +22350,15 @@
       "core_daemon/workflow/model3d/blockout.py"
     ]
   },
+  "轻微问题，没有为它返工：{what}": {
+    "text": "轻微问题，没有为它返工：{what}",
+    "params": [
+      "what"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/assemble.py"
+    ]
+  },
   "轻量动捕（MediaPipe）看不出人物在场景里实际走过的路线，保留真实位移（world）要用 GVHMR：请把动捕后端改为 gvhmr，并用环境变量 {folder} 或 {command} 指定它的位置。": {
     "text": "轻量动捕（MediaPipe）看不出人物在场景里实际走过的路线，保留真实位移（world）要用 GVHMR：请把动捕后端改为 gvhmr，并用环境变量 {folder} 或 {command} 指定它的位置。",
     "params": [
@@ -22875,6 +23021,15 @@
       "core_daemon/presets/store.py"
     ]
   },
+  "这些材质没有通过验收，不入库，仍用于本次模型，由部件复核继续检查：{names}": {
+    "text": "这些材质没有通过验收，不入库，仍用于本次模型，由部件复核继续检查：{names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/material_line.py"
+    ]
+  },
   "这些片段的骨架不同，已转到 17 关节骨架，手指等额外轨道不会带入": {
     "text": "这些片段的骨架不同，已转到 17 关节骨架，手指等额外轨道不会带入",
     "files": [
@@ -23118,6 +23273,15 @@
     ],
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "这次放行来自 webhook，消息里看不到模型和检查结果，所以未达标的成品没有放进素材库。要入库，请在应用里回到「{step}」，看过后点通过": {
+    "text": "这次放行来自 webhook，消息里看不到模型和检查结果，所以未达标的成品没有放进素材库。要入库，请在应用里回到「{step}」，看过后点通过",
+    "params": [
+      "step"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
   "这次没有结果": {
@@ -23596,6 +23760,18 @@
     "files": [
       "core_daemon/workflow/model3d/seam_repair.py",
       "core_daemon/workflow/model3d/shared_finishes.py"
+    ]
+  },
+  "部件 {id} 已自动返工 {n} 次，仍有问题。保留这一版继续，问题交给整机复核。{why}": {
+    "text": "部件 {id} 已自动返工 {n} 次，仍有问题。保留这一版继续，问题交给整机复核。{why}",
+    "params": [
+      "id",
+      "n",
+      "why"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/model3d/part_views.py"
     ]
   },
   "部件 {id} 无法仅修复 UV。原稿已保留，将按退回意见重新建模。": {
@@ -24086,6 +24262,12 @@
       "core_daemon/workflow/graphs/scene.py"
     ]
   },
+  "重新对应": {
+    "text": "重新对应",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
   "重新导入后三个方向的尺寸是 {found} 米，应是 {expected} 米，朝向可能变了": {
     "text": "重新导入后三个方向的尺寸是 {found} 米，应是 {expected} 米，朝向可能变了",
     "params": [
@@ -24285,6 +24467,12 @@
       "core_daemon/workflow/graphs/sfx.py"
     ]
   },
+  "重新设计材质": {
+    "text": "重新设计材质",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
   "重新设计这一段": {
     "text": "重新设计这一段",
     "files": [
@@ -24304,6 +24492,12 @@
     "text": "重新采样并渲染关键帧",
     "files": [
       "core_daemon/workflow/graphs/scene.py"
+    ]
+  },
+  "重新验收": {
+    "text": "重新验收",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
   "重画失败的，并让模型再改一轮": {
@@ -24874,6 +25068,12 @@
     ],
     "files": [
       "core_daemon/studio_agent.py"
+    ]
+  },
+  "验收结论与入库版本": {
+    "text": "验收结论与入库版本",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
   "骨架体检未运行（{reason}），请在动作工坊导入前复核绑定状态": {

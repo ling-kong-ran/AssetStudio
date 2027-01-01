@@ -298,6 +298,10 @@ def intake(state: State) -> dict[str, Any]:
             )
     # A new model without a given type gets one from the split planner.
     update["assetType"] = asset_type
+    from . import material_line
+
+    if study := material_line.study_child({**state, **update}):
+        gates.start_children([study])  # nothing of the plan, the camera or the drawings goes into it
     return update
 
 
@@ -633,7 +637,7 @@ part ids, listed or new ([] when none); inferred as a list of texts naming featu
 ([] when none); thin as true or false; cropBox as [left, top, right, bottom] in 0..1 or null; joint as null for a \
 part that does not move. A moving part's joint is {{"parent": part id, "type": "hinge", "slide" or "spin", \
 "axis": "X", "Y" or "Z", "range": [low, high] with low <= 0 <= high in degrees for hinge or metres for slide \
-(no range for spin), "origin": [x, y, z] on the axis (none for slide)}}. No other joint types exist; describe any \
+(no range for spin), "origin": [x, y, z] on the axis (none for slide), "asked": true when the request states the range, else false (a range that was not asked for is reduced to what is free of collisions)}}. No other joint types exist; describe any \
 other motion in the description. placements is a list of {{"id", "centerYUp": [x, y, z], "sizeYUp": [x, y, z] \
 in metres, "rotationYDeg", "mirrorX", "imageBox": [left, top, right, bottom] in 0..1 for each clearly visible \
 instance}}, Y up, +Z front, ground y=0, centred on x=0 and z=0. \
@@ -709,7 +713,9 @@ def _joint(raw: Any, pid: str) -> dict[str, Any]:
         raise ValueError(f'joint of \'{pid}\' must be null or {{"parent", "type": hinge|slide|spin, "axis", ...}}')
     if not isinstance(raw.get("parent"), str) or not raw["parent"]:
         raise ValueError(f"joint of '{pid}' needs the id of the part it is attached to as \"parent\"")
-    return {k: raw[k] for k in ("parent", "type", "axis", "range", "origin") if raw.get(k) is not None}
+    if raw.get("asked") is not None and type(raw["asked"]) is not bool:
+        raise ValueError(f"asked of the joint of '{pid}' is true or false")
+    return {k: raw[k] for k in ("parent", "type", "axis", "range", "origin", "asked") if raw.get(k) is not None}
 
 
 class BadFields(ValueError):
@@ -1094,7 +1100,8 @@ def _build_inputs(part, design, used_finishes):
         return local
     # The modular planner writes a list of exact palette keys separated by spaces.
     keys = set((part.get("material") or "").split()) | set(used_finishes)
-    colors = {k: design["palette"].get(k) for k in keys}
+    values = design["surfaces"] if "surfaces" in design else design["palette"]
+    colors = {k: values.get(k) for k in keys}
     return (*local, design.get("style"), design.get("jointAxes"), design.get("surfaceProfile"), colors)
 
 
@@ -1320,6 +1327,7 @@ MODULE_SPLIT_SCHEMA: dict[str, Any] = {
         "targetLength": {"type": "number", "exclusiveMinimum": 0},
         "style": {"type": "string"},
         "palette": {"type": "object"},
+        "surfaces": {"type": "object"},
         "materialSources": {"type": "object"},
         "groups": {"type": "object"},
         "layout": {"type": "object"},
@@ -1369,6 +1377,8 @@ PART_SCHEMA: dict[str, Any] = {
                               "description": "[low, high] with low <= 0 <= high: degrees for hinge, metres for slide; "
                                              "omitted for spin"},
                     "origin": {**_XYZ, "description": "point on the axis in metres; omitted for slide"},
+                    "asked": {"type": "boolean", "description": "true when the user's request states the range. Otherwise false: "
+                                                                "the range is then reduced to what is free of collisions"},
                     "parents": {**_TEXTS, "description": "optional host part id per placement"},
                 }},
             ],
@@ -1586,7 +1596,8 @@ def _module_split(state, files, most, drawable, given_pictures=""):
     from . import material_line
 
     capacity = gates.context().parallel_capacity()
-    available = material_line.catalogue(gates.context())
+    studied = material_line.studying(state)  # its appearance comes from the independent branch
+    available = [] if studied else material_line.catalogue(gates.context())
     prior, outline, concept_sha = _planning_evidence(files["concept.png"], capacity)
 
     given = _given_asset_type(state)
@@ -1604,6 +1615,9 @@ def _module_split(state, files, most, drawable, given_pictures=""):
             split = _only_fields("parts", lambda given: check_split(given, most))(raw)
             return {**split, **_measurement(state, raw, split["parts"])}
         _check_kinds(module_plan.member_count(raw), most)  # not a matter of single rows, so never sent back as a repair of them
+        if studied != ("surfaces" in raw) or (studied and raw.keys() & {"palette", "materialSources"}):
+            raise ValueError('name the finishes in "surfaces", without "palette" or "materialSources"' if studied
+                             else 'give the finishes in "palette", not in "surfaces"')
         supplied = raw
         raw = material_line.resolve(gates.context().store, raw, available)
         try:
@@ -1622,6 +1636,9 @@ def _module_split(state, files, most, drawable, given_pictures=""):
             design["materialSources"] = raw["materialSources"]
             if raw["materialVersions"]:
                 design["materialVersions"] = raw["materialVersions"]
+        if studied and state.get("planFeedback"):
+            # The study has not heard what the person said about the plan. Whoever assigns its samples does.
+            design["surfaceRequest"] = state["planFeedback"]
         from . import assembly_review
         design["reviewMode"]=assembly_review.MODE
         if own := [part["label"] for part in validated["parts"] if _needs_builder(part, drawable)]:
@@ -1642,7 +1659,8 @@ def _module_split(state, files, most, drawable, given_pictures=""):
         )
     return _ask_inventory(
         state, files,
-        module_plan.lead_request(capacity, most, prior, outline, organic=not drawable) + extra_note + material_line.instruction(available)
+        module_plan.lead_request(capacity, most, prior, outline, organic=not drawable, surfaces=studied) + extra_note
+        + ("" if studied else material_line.instruction(available))
         + "\n" + _title_request(state) + "\n" + _feedback(state)
         + given_pictures,
         check, MODULE_SPLIT_SCHEMA,
@@ -1706,7 +1724,7 @@ def _second_look_modules(state, files, parts, length, design, room, given):
         module_plan.CHECK.replace("{room}", str(room)) + '\nMember array syntax [id,label,form,[detail],"finish_id finish_id",'
         '[[x,y,z,w,h,d,yaw,[left,top,right,bottom]]],{"formType":type,"drawingMethod":method,...options}]. Y-up metres, +Z front. '
         f"The type is {FORM_TYPE_MEANING} {DRAWING_CHOICE} "
-        + module_plan.compact({"length": length, "members": listed, "finishes": list(design["palette"])}) + "\n" + _grown_text(parts) + given,
+        + module_plan.compact({"length": length, "members": listed, "finishes": module_plan.finish_ids(design)}) + "\n" + _grown_text(parts) + given,
         check, files=files, schema=MODULE_SECOND_LOOK_SCHEMA, agent=True,
     ).value
 
@@ -1740,7 +1758,10 @@ def split(state: State) -> dict[str, Any]:
                       and (state.get("blockout") or {}).get("issues")
                       and (state.get("blockout") or {}).get("passed") is False)
     plan, drawable = {}, False
+    ahead = {}
     if correcting:
+        from . import material_line
+        ahead = material_line.match_ahead(state)  # a correction moves and scales boxes, and leaves the surfaces and who carries them
         plan = {**_correct_placements(state, files, given), "modulePlan": state.get("modulePlan")}
     elif (explicit_asset_type != "organic_character"
           and state.get("inputKind") in CONCEPT_INPUTS and not state.get("sheetPath")):
@@ -1773,7 +1794,8 @@ def split(state: State) -> dict[str, Any]:
         else:
             design["inventory"] = {"initialCoverage": coverage, "secondLook": audited}
             design["conceptSha256"] = _file_sha(Path(concept))
-            design = finish_layers.prepare(design)
+            if "palette" in design:
+                design = finish_layers.prepare(design)
             for part in parts:
                 if part["formType"] == "organic":
                     ctx.doubt({
@@ -1844,7 +1866,7 @@ def split(state: State) -> dict[str, Any]:
         **({"budget": {**_options(state.get("budget")), **_options(plan)}} if not state.get("masterOnly") else {}),
         **({"history": [{"node": "split", **links}]} if links else {}),
         "assetType": resolved_asset_type,
-        "modulePlan": design,
+        "modulePlan": design, **ahead,
         "measurement": plan.get("measurement", state.get("measurement")),
         "layoutPrior": state.get("layoutPrior") if correcting and "measurement" not in plan else None,
         "partLimit": state.get("partLimit") if correcting else most if len(parts) == most else None,
@@ -1856,6 +1878,9 @@ def split(state: State) -> dict[str, Any]:
         "workQueue": {}, "viewBatch": [], "assemblyFindings": {}, "viewRequests": {},
         "viewRetries": {cid: n for cid, n in (state.get("viewRetries") or {}).items()
                         if cid in rechecks or cid in outstanding},
+        # A new drawing or design of a part is a new part. The others keep what they have used.
+        "reworks": {cid: n for cid, n in (state.get("reworks") or {}).items()
+                    if cid in components and cid not in discard and cid not in drawings},
         "finishBindings": {}, "deferredViews": rechecks, "finishComparisons": {}, "finishTransfers": {},
         "finishLocks": {}, "repaint": {}, "meshComparisons": {}, "earlyViews": [],
         "manifestPath": None, "camera": {}, "blockout": {}, "rebuild": [], "buildFeedback": {}, "buildFromByPart": {},
@@ -2354,7 +2379,8 @@ def wait_parts(state: State) -> dict[str, Any]:
     asked_for = _asked_for(state)
     pending = state.get("deferredViews") or {}
     if (pending and not state.get("workQueue") and not state.get("rebuild") and not state.get("repaint")
-            and all(before.get(cid) and (before[cid].get("viewReview") or {}).get("passed") is not False
+            and all(before.get(cid) and ((before[cid].get("viewReview") or {}).get("passed") is not False
+                                         or part_views.released(before[cid]["viewReview"]))
                     for cid in state["order"])):
         batch, later = part_tasks.review_batch(state, {}, [], {}, set(), {})
         return {"viewBatch": batch, "earlyViews": [], "deferredViews": later, "finishComparisons": pending,
@@ -2476,7 +2502,8 @@ def wait_parts(state: State) -> dict[str, Any]:
         **({"modulePlan": state["modulePlan"]} if planned and state.get("drawingJobs")
            and (state.get("modulePlan") or {}).get("materialVersions") else {}),
         "finishTransfers": {}, "reviewRevisions": False,
-        **({"viewRetries": state["viewRetries"]} if (state.get("viewRetries") or {}) != prior_attempts else {}),
+        **({"viewRetries": state["viewRetries"], "reworks": state["reworks"]}
+           if (state.get("viewRetries") or {}) != prior_attempts else {}),
         **({"history": migrated} if migrated else {}),
     }
     if state.get("orbitReview") and not queue:
@@ -2534,6 +2561,7 @@ def wait_parts(state: State) -> dict[str, Any]:
             for cid in revisions.keys() & built.keys():
                 attempts[cid] = attempts.get(cid, 0) + 1
             update["viewRetries"] = attempts
+            update["reworks"] = part_views.counted(state, attempts)
     else:
         # A resumed worker may have completed a material recheck on this exact GLB. Palette synchronisation or
         # a later geometry repair invalidates it. Never transfer an earlier review to a changed request.

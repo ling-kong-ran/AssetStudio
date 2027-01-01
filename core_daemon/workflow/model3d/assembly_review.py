@@ -333,6 +333,7 @@ def _surface_context(state, palette, files, ctx):
 def requested(state, files, ctx=None):
     """Reuse a review only for an accepted, byte-identical unchanged prototype."""
     lists = {}
+    surfaces = {}
     assignments = {}
     comparisons = {}
     sheets = {}
@@ -340,8 +341,12 @@ def requested(state, files, ctx=None):
         part = (state.get("built") or {}).get(cid) or {}
         if not part.get("sha256"):
             continue
-        if _accepted(state, cid, part):
+        open_rows = (part.get("viewReview") or {}).get("later") or []
+        if _accepted(state, cid, part) and not open_rows:
             continue
+        if open_rows:
+            surfaces[cid] = {"findings": [row["what"] for row in open_rows],
+                             **({"proposed": values} if (values := part["viewReview"].get("proposedFinishes")) else {})}
         lists[cid] = surface._checklist({"component": state["components"][cid]})
         record = part.get("viewReview") or {}
         if record.get("studio") and record.get("comparison"):
@@ -368,6 +373,11 @@ Examine every member in the assembled renders against the original concept and b
 position, relationships, shape and finish. Include seen and note for each. Report any discrepancies even when
 the isolated prototype was reviewed separately. Occlusion in an assembly can hide geometry.
 """
+    if surfaces:
+        instruction += ("""
+The isolated reviews of these members left surface differences open, because the finishes of all members are changed here
+together. Check each on this model. Report the ones that are visible as "mat" issues. "proposed" holds finish values that the
+isolated review suggested. """ + json.dumps(surfaces, ensure_ascii=False) + "\n")
     if lists:
         instruction += """
 Unit views (first angle, opposite, front, side) show one module alone, with repeated mechanisms ONCE. They tell missing geometry
@@ -416,7 +426,7 @@ def repair_fields(raw, lists, validate_full):
     if not isinstance(raw.get("parts"), dict) or not isinstance(raw.get("issues", []), list):
         return
     existing = {i.get("componentId") for i in raw.get("issues", [])
-                if isinstance(i, dict) and i.get("from") != "placement" and not review_decision.optional(i)}
+                if isinstance(i, dict) and i.get("from") != "placement" and not review_decision.recorded(i)}
     problems = {}
     for cid, checks in lists.items():
         row = raw["parts"].get(cid)
@@ -647,15 +657,16 @@ def partition(raw, verdict, state):
     blockers, suggestions = [], []
     unverified = set()
     for issue, evidence in zip(verdict["issues"], raw["issues"], strict=True):
-        optional = review_decision.optional(evidence)
         if "kind" in evidence and evidence["kind"] != "other":
             issue["kind"] = evidence["kind"]
         if "priority" in evidence:
             issue["priority"] = evidence["priority"]
-        if not optional:
+        if not review_decision.recorded(evidence):
             blockers.append(issue)
             continue
         cid = issue["componentId"]
+        if not review_decision.optional(evidence):
+            issue["remains"] = True
         suggestions.append(issue)
         if not _observed_part(state, cid):
             unverified.add(cid)
@@ -670,7 +681,7 @@ def partition(raw, verdict, state):
                 and not any(row["from"] == "mat" for row in blockers)):
             raise ValueError("a suggestion alone cannot authorize a finish patch")
         if not verdict["visualPass"] and not blockers and not verdict["missing"]:
-            raise ValueError("a negative visualPass needs a required issue, not just optional suggestions")
+            raise ValueError("a negative visualPass needs a required issue, not just minor or optional ones")
         if unverified:
             verdict["unverifiedParts"] = sorted(unverified)
         verdict.update(issues=blockers, suggestions=suggestions, accept=verdict["visualPass"])
@@ -696,7 +707,7 @@ def validate(raw, verdict, lists, *, state=None):
         local = _part_issues(verdict, cid)
         reviews[cid] = {**row, "issues": local}
         if not local and (not review_decision.visual(row) or "N" in str(row.get("features", "")).upper()):
-            raise ValueError(f"{cid}: provide a concrete issue for the failed visual review or missing feature")
+            raise ValueError(f"{cid}: provide a concrete issue that is not minor for the failed visual review or missing feature")
     verdict["memberReviews"] = _reviews({"members": reviews}, lists) if lists else {}
     return verdict
 
@@ -915,6 +926,13 @@ def safe_moves(state, changes):
     return True
 
 
+def severe(state, verdict, cid, issues):
+    """What no shipped model may have: broken structure, an intersection, blocked motion, a broken map, a part that is
+    not there or a mesh that fails its own checks."""
+    part = (state.get("built") or {}).get(cid) or {}
+    return (_critical(issues) or cid in verdict.get("missing", ()) or (part.get("checks") or {}).get("ok") is False)
+
+
 def finish_access(issues):
     """A geometry finding has no authority to repaint other parts."""
     kinds = {row["from"] for row in issues}
@@ -936,12 +954,7 @@ def revision_scope(state, verdict, rows):
     required = {}
     elective = []
     for key, issues in rows.items():
-        part = (state.get("built") or {}).get(key) or {}
-        if (
-            _critical(issues)
-            or key in verdict.get("missing", [])
-            or (part.get("checks") or {}).get("ok") is False
-        ):
+        if severe(state, verdict, key, issues):
             required[key] = issues
             continue
         if registered:

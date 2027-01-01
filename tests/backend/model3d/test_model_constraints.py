@@ -589,7 +589,7 @@ def test_instance_local_repair_preserves_pivot_motion_and_other_replicas():
 def test_auto_review_budget_is_per_member_including_previous_module_repairs(tmp_path):
     verdict = {
         "accept": False,
-        "issues": [{"componentId": i, "from": "shape", "what": "repair"} for i in ("base", "post")],
+        "issues": [{"componentId": i, "from": "shape", "what": "repair", "priority": "critical"} for i in ("base", "post")],
     }
     state = {
         "components": _layout(),
@@ -600,6 +600,8 @@ def test_auto_review_budget_is_per_member_including_previous_module_repairs(tmp_
     }
     with run_context(FakeStore(tmp_path), max_rework=2):
         assert assemble.judge_highpoly(state)["selectedParts"] == ["post"]
+        # A run that counts its reworks goes by that count, whichever review sent the part back.
+        assert assemble.judge_highpoly({**state, "reworks": {"post": 2}})["selectedParts"] == ["base"]
         state["built"]["post"]["attempts"] = 3
         assert assemble.judge_highpoly(state) == {"action": "approve"}
         assert not assemble.apply_highpoly(state, {"action": "approve"})["passed"]

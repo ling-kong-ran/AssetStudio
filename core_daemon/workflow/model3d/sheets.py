@@ -25,6 +25,7 @@ CROP_MARGIN = 0.12
 CROP_MIN_SIDE = 768
 CROP_MAX_SIDE = 2048
 STATUSES = ("yes", "no", "unsure")
+DETAIL_STATUSES = (*STATUSES, "surface")  # "surface": formed as asked, its finish is not among those a projection is drawn with
 
 
 def max_rework() -> int:
@@ -570,8 +571,10 @@ def judge_sheetcheck(state: State) -> ResumeDecision:
 
 def _confirmed(verdict: dict[str, Any], sheet: dict, comp: dict | None = None) -> bool:
     """A stored acceptance alone cannot stand in for the underlying observations."""
-    if (not isinstance(verdict, dict) or verdict.get("accept") is not True
-            or verdict.get("issues") or verdict.get("unsure")):
+    if not isinstance(verdict, dict):
+        return False
+    handed_on = verdict.get("handedOn") is True
+    if not handed_on and (verdict.get("accept") is not True or verdict.get("issues") or verdict.get("unsure")):
         return False
     details = verdict.get("details")
     if not isinstance(details, list) or not all(isinstance(d, dict) and isinstance(d.get("detail"), str) for d in details):
@@ -582,10 +585,11 @@ def _confirmed(verdict: dict[str, Any], sheet: dict, comp: dict | None = None) -
     # The model answers by ID, while the persisted verdict carries each requirement in design order.
     indexed = [{"id": i, "status": d.get("status"), "note": d.get("note")} for i, d in enumerate(details, 1)]
     try:
-        checked = check_blueprint(recorded, sheet.get("extraViews", {}))({**verdict, "details": indexed})
+        checked = check_blueprint(recorded, sheet.get("extraViews", {}), projection=sheet.get("drawingMethod") == "projection")(
+            {**verdict, "details": indexed})
     except ValueError:
         return False
-    return verdict_of(checked)["accept"]
+    return verdict_of(checked)["accept"] or (handed_on and sheet.get("drawingMethod") == "projection" and _only_details(checked))
 
 
 def _ensure(state: State, *, review: bool) -> None:
@@ -604,7 +608,9 @@ def _judge(state: State, *, review: bool) -> ResumeDecision:
     try:
         _ensure(state, review=review)
     except Problem as exc:
-        if int(state.get("round") or 0) > max_rework() and not gates.retrying():
+        if _exhausted(state):
+            if review and _can_hand_on(state.get("sheet") or {}):
+                return {"action": "approve"}
             raise
         sheet = state.get("sheet") or {}
         verdict = sheet.get("verdict") or {}
@@ -700,13 +706,13 @@ and name the missing evidence. An invisible feature is neither confirmed nor a d
 """
 
 
-def _status(raw: Any, what: str) -> dict[str, str]:
-    if not isinstance(raw, dict) or raw.get("status") not in STATUSES or not isinstance(raw.get("note"), str):
-        raise ValueError(f'"{what}" must be {{"status": "yes"|"no"|"unsure", "note": "..."}}')
+def _status(raw: Any, what: str, allowed: tuple[str, ...] = STATUSES) -> dict[str, str]:
+    if not isinstance(raw, dict) or raw.get("status") not in allowed or not isinstance(raw.get("note"), str):
+        raise ValueError(f'"{what}" must be {{"status": {"|".join(json.dumps(x) for x in allowed)}, "note": "..."}}')
     return {"status": raw["status"], "note": raw["note"].strip()}
 
 
-def check_blueprint(details: list[str], extra=()):
+def check_blueprint(details: list[str], extra=(), *, projection=False):
     expected = (*component_sheets.VIEWS, *extra)
     indexed = dict(enumerate(details, 1))
 
@@ -736,7 +742,7 @@ def check_blueprint(details: list[str], extra=()):
             key = item["id"]
             if type(key) is not int or key not in indexed or key in found:
                 raise ValueError(f'Unknown or repeated detail id {key!r}. Give one entry per listed detail: {list(indexed)}.')
-            result = _status(item, f"details id {key}")
+            result = _status(item, f"details id {key}", DETAIL_STATUSES if projection else STATUSES)
             if not result["note"]:
                 raise ValueError(f"details id {key}: identify visible evidence or what cannot be verified in note.")
             found[key] = {"detail": indexed[key], **result}
@@ -779,6 +785,35 @@ def verdict_of(answer: dict[str, Any]) -> dict[str, Any]:
     if requested := [key for key in answer.get("extraViews", []) if key not in answer["cameras"]]:
         unsure.append("Additional views requested: " + ", ".join(requested))
     return {**answer, "accept": not issues and not unsure, "issues": issues, "unsure": unsure}
+
+
+def _only_details(verdict: dict[str, Any]) -> bool:
+    """Whether the cameras, the orientation and the isolation are all confirmed and nothing but listed details is open."""
+    return (all(n == 1 for n in verdict["copies"].values()) and all(row["status"] == "yes" for row in verdict["cameras"].values())
+            and verdict["direction"]["status"] == verdict["isolated"]["status"] == "yes"
+            and any(row["status"] != "yes" for row in verdict["details"]))
+
+
+def _hand_on(state: State, decision: ResumeDecision) -> State:
+    """After the last attempt, a projection whose views are confirmed goes on with its open details. They are named to whoever
+    builds the part and to whoever reviews it, and both have the design to settle them by."""
+    sheet = state.get("sheet") or {}
+    verdict = sheet.get("verdict") or {}
+    if (decision.get("sourceChannel") != "autopilot" or decision.get("action") != "approve" or not _exhausted(state)
+            or not _can_hand_on(sheet) or verdict.get("accept") is True):
+        return state
+    return {**state, "sheet": {**sheet, "verdict": {**verdict, "handedOn": True}}}
+
+
+def _exhausted(state: State) -> bool:
+    return int(state.get("round") or 0) > max_rework() and not gates.retrying()
+
+
+def _can_hand_on(sheet: dict[str, Any]) -> bool:
+    verdict = sheet.get("verdict") or {}
+    return (sheet.get("drawingMethod") == "projection" and (sheet.get("check") or {}).get("ok") is True
+            and not sheet.get("awaitingViews") and all(k in verdict for k in ("copies", "cameras", "direction", "isolated", "details"))
+            and _only_details(verdict))
 
 
 def _confirmed_details(raw, positives):
@@ -859,6 +894,10 @@ def blueprint(state: State) -> dict[str, Any]:
             "A patch replaces the geometry of the next drawing, so it cannot be combined with keepPanels. "
             "The new projections receive a separate review. Omitting shapePatch leaves the correction to design. "
             "geometry.json is only needed to author a correction. Source operations do not count as visual evidence.\n"
+            "The panels are coloured with the finishes assigned to this part. This drawing cannot add one: a new drawing "
+            'changes the geometry and which of these finishes each face has. A detail has the status "surface" when its '
+            "geometry is as required and only a colour or finish that none of the assigned finishes has is missing. "
+            "The note then goes to whoever makes and reviews the surfaces, and the drawing is not redone for it.\n"
         )
         if (prior and prior["owner"] == _owner(state) and prior["target"] == sheet["draftSource"]["sha256"]
                 and not gates.retrying() and [item["detail"] for item in prior["details"]] == details):
@@ -874,7 +913,7 @@ def blueprint(state: State) -> dict[str, Any]:
                 + json.dumps({"priorIssues": prior["issues"], "changedPixels": prior["regions"],
                               "positiveObservations": positives}, ensure_ascii=False)
             )
-    inspect = check_blueprint(details, extra)
+    inspect = check_blueprint(details, extra, projection=sheet.get("drawingMethod") == "projection")
 
     def check(raw):
         result = verdict_of(inspect(_confirmed_details(raw, positives)))
@@ -928,6 +967,7 @@ def judge_blueprint(state: State) -> ResumeDecision:
 
 
 def validate_blueprint(decision: ResumeDecision, state: State) -> None:
+    state = _hand_on(state, decision)
     _picked(decision, state)
     if decision.get("action") == "approve" and not _revise(state, decision):
         _ensure(state, review=True)
@@ -937,11 +977,13 @@ def apply_blueprint(state: State, decision: ResumeDecision) -> dict[str, Any] | 
     picked, redrawn = _picked(decision, state), _revise(state, decision)
     if redrawn is not None:
         return {**picked, **redrawn}
+    state = _hand_on(state, decision)
     _ensure(state, review=True)
     ctx: Any = gates.context()
     sheet, comp = state.get("sheet") or {}, state.get("component") or {}
     leftover = [*(sheet.get("check") or {}).get("reasons", []), *(sheet.get("verdict") or {}).get("issues", []),
-                *(sheet.get("verdict") or {}).get("unsure", [])]
+                *(sheet.get("verdict") or {}).get("unsure", []),
+                *(f"{d['detail']}: {d['note']}" for d in (sheet.get("verdict") or {}).get("details", []) if d["status"] == "surface")]
     for text in leftover:
         ctx.doubt({
             "componentId": comp.get("id", ""), "anchor": None, "tried": int(state.get("round") or 0), "tool": "",

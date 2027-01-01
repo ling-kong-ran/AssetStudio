@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import copy
 import sys
 import time
 from typing import Any, Callable, Iterable, Iterator, Literal, Mapping, get_type_hints
@@ -178,6 +179,48 @@ def other_workflow(ctx: RunContext, spec: ChildSpec, name: str, given: dict[str,
     prepare = workflow.prepare
     ready = ctx.kept(f"{task_id()}:{spec['key']}", lambda: prepare(ctx.store, given)) if prepare else given
     return {**spec, "workflow": workflow.id, "graph": workflow.main, "input": ready}
+
+
+def start_children(specs: list[ChildSpec]) -> None:
+    """Put child runs to work and go on without waiting for them. The step that needs the results names the same graph and key in
+    `wait_children` or `wait_plan` and gets the run that is under way or done. Its spec has to be complete: after going back behind
+    this step, or in a run that never came by here, the wait starts the child itself. What no step has asked for when the run
+    completes is stopped."""
+    context().start_children([dict(spec) for spec in specs])
+
+
+def stop_started(graph: str, key: str) -> None:
+    """Stop a child of `start_children` that the run turns out not to need."""
+    context().stop_started(graph, key)
+
+
+def peek_started(graph: str, key: str) -> State:
+    """What a child of `start_children` has saved so far, whether it is at work or done. Empty when no step started it, when it has
+    saved nothing yet and once a wait has taken it up."""
+    return context().peek_started(graph, key)
+
+
+def awaited() -> bool:
+    """In a child of `start_children`: whether the run above cannot go on without it, or is not at work itself. Until then more
+    work on the result holds nobody up."""
+    return context().awaited()
+
+
+def until(ctx: Any, over: Callable[[], bool]) -> Any:
+    """The `ctx` of a step for a piece of its work that is given up once `over()` is true. That raises `Cancelled` like a stop of the
+    run, and `ctx.cancel` tells the two apart."""
+    from ..ai import Stop
+
+    asked = [0.0, False]  # when `over` was last asked, and its answer
+
+    def stopped() -> bool:
+        if not asked[1] and time.monotonic() >= asked[0]:
+            asked[:] = time.monotonic() + 1, over()
+        return ctx.cancel.is_set() or asked[1]
+
+    limited = copy.copy(ctx)
+    limited.cancel = Stop(stopped)
+    return limited
 
 
 def wait_children(specs: list[ChildSpec], *, progress: dict[str, Any] | None = None) -> list[ChildResult]:
@@ -399,6 +442,7 @@ def _wrap_node(spec: NodeSpec, state_type: type) -> Callable[[State], Any]:
             ctx.enter_node(spec.id)
             if spec.by in ("ai", "paid"):
                 _spend_gate(ctx)
+            ctx.room(not (spec.waits or spec.hidden))
             update = checked(spec.fn(state) if spec.fn else None, state_type, spec.id)
         except GraphBubbleUp:
             raise

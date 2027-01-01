@@ -376,14 +376,22 @@ def _plan() -> dict[str, Any]:
 def _modules() -> dict[str, Any]:
     """The same model for the two agents that each build a group of its parts at the same time."""
     return {"category": "small_prop", "includeColliders": True,
-            "materialSources": {"skin": {"designation": {"substance": "alloy", "finish": "satin", "tone": "blue gray"}},
-                                "coat": {"designation": {"substance": "alloy", "finish": "brushed", "tone": "gray"}}},
+            "surfaces": {"skin": {"substance": "alloy", "finish": "satin", "tone": "blue gray"},
+                         "rim": {"substance": "alloy", "finish": "polished", "tone": "gray"},
+                         "coat": {"substance": "alloy", "finish": "brushed", "tone": "gray"}},
             "title": "Chest", "targetLength": 1.0, "assetType": "rigid_assembly", "style": "plain metal",
-            "palette": {"skin": ["#5a5a64", 0.5, 0.3, {}], "coat": ["#717171", 0.4, 0.5, {}]}, "modules": {
+            "modules": {
         f"{part['id']}_group": {"title": part["label"], "members": [[
-            part["id"], part["label"], part["description"], part["details"], {"body": "skin", "lid": "coat"}[part["id"]],
+            part["id"], part["label"], part["description"], part["details"], {"body": "skin rim", "lid": "coat"}[part["id"]],
             [[*part["placements"][0]["centerYUp"], *part["placements"][0]["sizeYUp"], 0, part["placements"][0]["imageBox"]]], {"formType": "hard_surface", "drawingMethod": "picture"}]]}
         for part in _plan()["parts"]}}
+
+
+def _studied() -> dict[str, Any]:
+    """The surfaces of the same model, designed beside the plan under marks of their own."""
+    return {"palette": {"one": ["5a5a64", 0.5, 0.3, {}], "two": ["717171", 0.4, 0.5, {}]},
+            "materialSources": {"one": {"designation": {"substance": "alloy", "finish": "satin", "tone": "blue gray"}},
+                                "two": {"designation": {"substance": "alloy", "finish": "brushed", "tone": "gray"}}}}
 
 
 def _drawn(body: str) -> bytes:
@@ -465,10 +473,11 @@ def _from_nothing(world: World, *, modules: bool = False) -> None:
             select_trial(world.store, session.dir, mesh, "# a box")
             return "built"
         for start, answer in reversed({
-            WATCHED: lambda: dict(ACCEPTED),
+            WATCHED: lambda: {**ACCEPTED, "changes": []},
             "You plan how a 3D model is built": lambda: _plan(),
             "Correct the placements that are wrong": lambda: {"changes": []},
             "Here is a concept image": lambda: {"missing": []},
+            "Design reusable tiling PBR material sources": _studied,
             "Check a drawn four-view sheet": _sheet_review,
             "Review one component independently": _view_review,
             "Author the PBR material recipe": lambda: {"groups": [{
@@ -479,7 +488,8 @@ def _from_nothing(world: World, *, modules: bool = False) -> None:
                 for row in _read(session, "checklist.json")["items"]]},
             "You review a finished 3D model": lambda: {"visualPass": True, "parts": {name: {"seen": 1, "note": ""} for name in PARTS}, "score": 9.5, "missing": [], "issues": []},
             "Feature checks per prototype": lambda: {
-                "visualPass": True, "parts": _feature_observations(told),
+                "visualPass": True, "parts": {  # one that was accepted alone has no checks of its own here
+                    **{name: {"seen": 1, "note": ""} for name in PARTS if f"- {name} (" in told}, **_feature_observations(told)},
                 "missing": [], "issues": [], **_appearance("viewerPbr" if "viewerPbr.png" in told else "conceptCamera")},
             "This is the plan of the model of concept.png": lambda: {"details": {}, "missing": {}},
             "Return only the JSON inventory of the subject of concept.png": lambda: _modules() if modules else {"freeform": True},
@@ -491,10 +501,16 @@ def _from_nothing(world: World, *, modules: bool = False) -> None:
         raise AssertionError(f"no stand-in for this question to the agent: {told[-3000:]}")
 
     world.agent = agent
-    world.model = _signed_in  # the one question of these ways that the person's own channel answers
+    world.model = _told_by_the_channel
 
 
-def _signed_in(question: str) -> dict[str, bool]:
+def _told_by_the_channel(question: str) -> dict[str, Any]:
+    """The questions of these ways that the person's own channel answers."""
+    if "samples.png shows PBR material samples, each under its mark. Each" in question:
+        return {"surfaces": dict.fromkeys(("one", "two"), {"decision": "accept", "observation": "as in the picture"}), "palettePatch": {}}
+    if "The plan of a model of concept.png names its surfaces" in question:
+        return {"surfaces": {"skin": {"sample": "one"},  # none of the samples is one of the others
+                             "rim": {"palette": ["717171", 0.2, 0.5, {}]}, "coat": {"palette": ["717171", 0.7, 0.5, {}]}}}
     assert "Is the visitor signed in" in question, f"no stand-in for this question to the model: {question[:300]}"
     return {"signedIn": True}
 

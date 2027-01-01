@@ -1333,6 +1333,8 @@ def _existing_joints_to_declare(records: list[dict[str, Any]], valid_names: set[
             spec["origin"] = list(rec["origin"])
         if parent is not None:
             spec["parent"] = parent
+        if "asked" in rec:
+            spec["asked"] = rec["asked"]
         raw[name] = spec
     return raw
 

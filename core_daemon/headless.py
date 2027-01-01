@@ -143,6 +143,7 @@ class _Worker(threading.Thread):
                         continue
                     if self.owner.worker is self:
                         self.owner.worker = None
+                        self.owner.software = self.owner.software and not self.owner.graphics
                 finally:
                     self.owner.turn.release()
                 return self.close()
@@ -262,6 +263,7 @@ class Browser:
         self.turn = threading.BoundedSemaphore(1)
         self.worker: _Worker | None = None
         self.software = False  # a computer without a usable graphics card draws the same picture, only slower
+        self.graphics = False  # whether the graphics card has drawn since the app started: then it is tried again after a rest
 
     def page(self, answer: Callable[[Any], None], script: Path):
         """A new page that runs `script`; `answer(route)` answers everything it asks for. Closing its context ends it. Only inside of
@@ -372,11 +374,19 @@ def viewport(browser: Browser, page_name: str, answer, start: str, opening, chec
 
             try:
                 yield run
+                browser.graphics = browser.graphics or not browser.software  # some cards open a page and give up at the first picture
             finally:
                 with suppress(Exception):
                     browser.call(close, page=page)
     except (BrowserError, installed_browser.BrowserMissing, OSError) as exc:
         reason = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+        # As when a page is opened: the graphics card gave up in the middle of the pictures, and the next browser does without it.
+        # A context that was lost is gone with its browser.
+        if acquired and "WebGL" in reason and (not browser.software or "WebGL context lost" in reason):
+            browser.software = True
+            with suppress(Exception):
+                browser.call(browser.close)
+            raise Passing(503, tr("画面没有渲染出来：{reason}", reason=reason), code=code) from exc
         raise problem(exc, 503, tr("画面没有渲染出来：{reason}", reason=reason), code) from exc
     finally:
         if acquired:

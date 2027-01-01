@@ -53,7 +53,7 @@ def declare(raw, names, *, modelling=False, spin_axes=None):
             raise Problem(422, f"joints names {name!r}, which is not a part. Parts: {', '.join(names)}")
         if not isinstance(spec, dict) or spec.get("type") not in TYPES:
             raise Problem(422, f"{name}: type is hinge, spin, slide or fixed")
-        if unknown := set(spec) - {"type", "axis", "range", "origin", "parent"}:
+        if unknown := set(spec) - {"type", "axis", "range", "origin", "parent", "asked"}:
             raise Problem(422, f"{name}: unknown joint fields {sorted(unknown)}")
         kind, parent = spec["type"], spec.get("parent")
         if parent is not None and (parent not in names or parent == name):
@@ -81,6 +81,10 @@ def declare(raw, names, *, modelling=False, spin_axes=None):
                 raise Problem(422, f"{name}: range is [low, high] in {unit} with low <= 0 <= high and low < high"
                                    + (", spanning at most 360" if kind == "hinge" else "") + ". The modelled pose is 0")
             record["declaredRange"] = list(r)
+        if "asked" in spec:
+            if type(spec["asked"]) is not bool:
+                raise Problem(422, f"{name}: asked is true or false")
+            record["asked"] = spec["asked"]
         origin = spec.get("origin")
         if origin is not None and kind != "slide":
             if not _numbers(origin, 3):
@@ -110,6 +114,26 @@ def status(records):
     return "partial" if any(r["type"] != "fixed" and not r["verified"] for r in records) else "ready"
 
 
+def _narrow(record):
+    """A range nobody asked for is a guess of the design. What is free of collisions replaces it, unless nothing is."""
+    low, high = record["range"]
+    if record.get("asked") is False and record["hits"] and record["type"] != "spin" and high > low:
+        record.update(narrowedFrom=record["declaredRange"], declaredRange=[low, high], narrowedHits=record["hits"], hits=[])
+
+
+def keeps_range(before, after):
+    """Whether a moved part still has the same declaration, and no less of it where it is narrowed."""
+    def wanted(r):
+        return r.get("narrowedFrom") or r.get("declaredRange")
+
+    if wanted(before) != wanted(after):
+        return False
+    if "narrowedFrom" not in after:
+        return True
+    return ("narrowedFrom" in before and after["range"][0] <= before["range"][0] + 1e-6
+            and after["range"][1] >= before["range"][1] - 1e-6)
+
+
 def package(records):
     """The joints.json entries: the clear range ships, the declared one only where they differ."""
     out = []
@@ -118,11 +142,14 @@ def package(records):
             out.append({k: r[k] for k in ("name", "type", "parent")})
             continue
         row = {k: r[k] for k in ("name", "type", "axis", "origin")}
-        differs = [float(v) for v in r["range"]] != [float(v) for v in r["declaredRange"]]
+        declared = r.get("narrowedFrom") or r["declaredRange"]
+        differs = [float(v) for v in r["range"]] != [float(v) for v in declared]
         if r["type"] != "spin" or differs:
             row["range"] = r["range"]
         if differs:
-            row["declaredRange"] = r["declaredRange"]
+            row["declaredRange"] = declared
+        if "narrowedFrom" in r:  # the next check of the shipped model may reduce it too
+            row["asked"] = False
         out.append({**row, "parent": r["parent"], "verified": r["verified"]})
     return out
 
@@ -509,6 +536,7 @@ def check(glb, specs, *, seconds=SECONDS, articulated=False, poses=None, geometr
                 record, records, bodies, deadline, margins=margins
             )
             record["verified"] = True
+            _narrow(record)
         except _Unknown as exc:
             record.update(range=list(record["declaredRange"]), hits=[], verified=False, reason=exc.args[0])
             unknown.setdefault(exc.args[0], []).append(record["name"])

@@ -720,6 +720,30 @@ def test_only_an_accepted_model_appears_in_the_library(ctx, with_lods):
     assert draft["assetId"] == final["assetId"] and [asset["id"] for asset in ctx.store.list_assets()] == [final["assetId"]]
 
 
+@pytest.mark.parametrize("channel", ["in_app", "desktop_os", "autopilot", "mcp", "webhook"])
+def test_what_a_person_keeps_appears_in_the_library_with_what_it_does_not_meet(ctx, with_lods, channel):
+    state = with_lods | ds.collider(with_lods) | {"history": [], "qaRound": 2}
+    files = [ds.file_digest(Path(path)) for path in state["lods"]["paths"]]
+    state["qa"] = {"passed": False, "lodSha256": files, "notRun": [{"check": "light_check", "what": "no light"}], "checks": {},
+                   "faults": [{"check": "topology", "part": "Crate", "what": "too dense", "fix": "none"}]}
+    assert ds.review_qa(state)["personOnly"] is True
+    assert ds.review_qa({**state, "qa": {**state["qa"], "passed": True}})["personOnly"] is False
+    given = {**ds.judge_qa(state), "sourceChannel": channel, "interruptId": "asked"}
+    state |= ds.apply_qa(state, given)
+    assert state["passed"] is False
+    package = ds.pack(state)["package"]
+    listed = {asset["id"]: asset for asset in ctx.store.list_assets()}
+    assert any("webhook" in row["what"] for row in ctx.doubts) is (channel == "webhook")  # who sent it learns what it did not do
+    if channel in ("autopilot", "mcp", "webhook"):
+        assert not listed
+        return
+    assert listed[package["assetId"]]["unmet"] == ["topology", "light_check"]
+    assert not model_3d.digest({**state, "package": package})["passed"]
+    # The decision is about the files that were shown, not about whatever takes their place.
+    assert ds._released(state, state["qa"], files[::-1]) is None
+    assert ds._released({**state, "history": [*state["history"], {"node": "qa", "decision": "revise"}]}, state["qa"], files) is None
+
+
 @pytest.mark.parametrize("step, during, module, then", [
     pytest.param("lod", "engine_lods.build_engine_lods", ds, "_filter_glb_nodes", id="levels-built"),
     pytest.param("lod", "_inspect_transparent_separation", ds.delivery_checks, "levels", id="before-the-levels-are-compared"),

@@ -55,6 +55,8 @@ def reviewer(monkeypatch):
         if options.get("media"):
             assert options["identity"] == channel.key and options["program_only"] is options["review"]
             data = ACCEPT if "anonymous recording" in instruction and channel.response == REVISE else channel.response
+            if '"changes"' in instruction:  # of a work made of parts
+                data = {**data, "changes": []}
         else:
             assert options["agent"] and options["review"]
             data = {"parts": {"wall": {"seen": 1}}, "visualPass": False, "score": 6, "missing": [],

@@ -220,5 +220,9 @@
   "特效试渲染的单帧像素数": "Pixels per effect test frame",
   "特效预览提高曝光": "Exposure increase in effect previews",
   "特效预览降低曝光": "Exposure decrease in effect previews",
-  "试渲染要在显卡上保存多重采样的颜色、深度和输出画面。宽高各增加一倍时，占用显存约为原来的四倍": "A test render stores multisampled colour, depth and the output image on the GPU. Doubling both dimensions uses about four times the video memory."
+  "试渲染要在显卡上保存多重采样的颜色、深度和输出画面。宽高各增加一倍时，占用显存约为原来的四倍": "A test render stores multisampled colour, depth and the output image on the GPU. Doubling both dimensions uses about four times the video memory.",
+  "规划还没做完时，没通过验收的材质最多修改几次": "Most revisions of a material that was not accepted while the plan is still being made",
+  "材质和建模规划同时做，返工次数用完后规划通常还没好，这段时间接着改不耽误后面的步骤，但每次都要重新制样和验收，要花额度。规划一好就停下，用上一次的样片。返工次数设为 0 时不改": "Materials and the modelling plan are made at the same time. When the allowed reworks are used up, the plan is usually not ready yet, so further revisions hold nothing up, but each one makes and reviews a new sample and uses quota. They stop as soon as the plan is ready, and the last reviewed sample is used. With reworks set to 0 there are none",
+  "整机复核没通过时自动返工几次": "Automatic reworks after a failed whole-model review",
+  "每次都要重做部件、重新装配、渲染和复核，要花几分钟到十几分钟。之后只为缺件、穿模、破口、活动受阻和贴图损坏这类严重问题继续，直到返工次数用完。其余问题记下来交给用户决定": "Each one rebuilds parts, then assembles, renders and reviews the model again, which takes from a few minutes to over ten. After that it continues only for serious problems such as missing parts, intersections, holes, blocked motion and broken textures, until the reworks are used up. Other issues are recorded for you to decide."
 }

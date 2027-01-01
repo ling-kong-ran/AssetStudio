@@ -375,6 +375,8 @@ REPLACED = 2
 
 def _format_asset_row(row) -> dict:
     d = dict(row)
+    if unmet := d.pop("unmet", None):  # the checks a person kept the model in spite of
+        d["unmet"] = json.loads(unmet)
     unlisted = d.pop("workflow_only", 0)
     if unlisted == REPLACED:
         d["replaced"] = True
@@ -814,7 +816,9 @@ class Store:
               SELECT assets.*,
                 (SELECT id FROM revisions WHERE asset=assets.id ORDER BY created DESC LIMIT 1) AS revisionId,
                 (SELECT p.asset FROM revisions r JOIN revisions p ON r.parent=p.id
-                 WHERE r.asset=assets.id AND r.parent IS NOT NULL ORDER BY r.created DESC LIMIT 1) AS parentAssetId
+                 WHERE r.asset=assets.id AND r.parent IS NOT NULL ORDER BY r.created DESC LIMIT 1) AS parentAssetId,
+                (SELECT CASE WHEN json_valid(operation) THEN json_extract(operation, '$.unmet') END FROM revisions WHERE asset=assets.id
+                 ORDER BY created DESC LIMIT 1) AS unmet
               FROM assets WHERE workflow_only=0 ORDER BY createdAt DESC,id""")]
         if category and category != "all":
             cat = normalize_category(category)

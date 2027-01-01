@@ -378,7 +378,7 @@ def _analyze_part_topology(
     deg_rel_eps: float = 1e-10,
 ) -> dict[str, Any]:
     """Analyze one mesh part's welded triangle topology and return defect masks for checks & overlays."""
-    from collections import deque
+    from collections import Counter, deque
 
     from .delivery_diagnostics import _check_face_orientation
 
@@ -467,6 +467,8 @@ def _analyze_part_topology(
 
         # 3. Interior partition faces: face patches bounded solely by non-manifold edges (zero boundary edges)
         # whose removal lowers their bounding edges toward valence 2 and whose area is smaller than the shell.
+        # A patch that has two faces at every one of its edges is closed on its own: a separate solid that touches
+        # another one along an edge. Neither its faces nor the edges where only such solids meet are defects.
         if nm_edge_keys:
             # Build manifold-only adjacency (edges with count == 2) among unique_ids
             m_adj: list[list[int]] = [[] for _ in range(len(unique_ids))]
@@ -489,6 +491,7 @@ def _analyze_part_topology(
 
             vis = np.zeros(len(unique_ids), dtype=bool)
             patches: list[tuple[list[int], float, set[int], bool]] = []
+            solid = np.zeros(len(unique_ids), dtype=bool)
             for start in range(len(unique_ids)):
                 if vis[start]:
                     continue
@@ -510,6 +513,10 @@ def _analyze_part_topology(
                             q.append(nb)
                             comp.append(nb)
                 if patch_nm and not touches_bdy:
+                    at_edge = Counter(ek for fi in comp for ek in f_ekeys[fi] if ek in patch_nm)
+                    if all(count == 2 for count in at_edge.values()):
+                        solid[comp] = True
+                        continue
                     p_area = float(areas[unique_ids[comp]].sum())
                     patches.append((comp, p_area, patch_nm, touches_bdy))
 
@@ -549,6 +556,13 @@ def _analyze_part_topology(
             _, c_starts, c_counts = np.unique(ckey[c_ord], return_index=True, return_counts=True)
             bdy_i = c_ord[c_starts[c_counts == 1]]
             nm_i = c_ord[c_starts[c_counts > 2]]
+            if nm_edge_keys and solid.any():
+                # Edges where every face belongs to a solid that is closed on its own.
+                of_solid = np.zeros(n_f, dtype=bool)
+                of_solid[unique_ids[solid]] = True
+                owners = np.tile(of_solid[clean_ids], 3)[c_ord]
+                alone = np.logical_and.reduceat(owners, c_starts)
+                nm_i = c_ord[c_starts[(c_counts > 2) & ~alone]]
             boundary_edges_w = ce[bdy_i]
             non_manifold_edges_w = ce[nm_i]
 
@@ -1013,6 +1027,7 @@ def check_uvs(
       7. island_padding: inter-island padding >= scaled minPaddingPx (at most maxCloseBorderPct violating border)
       8. packing_efficiency: UV coverage >= minPackingEfficiency
       9. seam_placement: flat visible face seam length % <= maxFlatVisibleSeamPct
+    The last two cost memory or are only a place where a seam could show. They are listed in `warnings` and refuse nothing.
     """
     from .deliver import load_game_budgets
     from .store import Problem
@@ -1279,6 +1294,13 @@ def check_uvs(
         f"<= {max_flat_seam_pct:.0f}% flat visible",
         f"flat-visible seam length={flat_seam_pct:.1f}% ({flat_seam_len:.3f}/{total_seam_len:.3f}m)",
     )
+    warnings = []
+    for row in checks:
+        if row["name"] in ("packing_efficiency", "seam_placement"):
+            row["advisory"] = True
+            if not row["passed"]:
+                warnings.append(f"{row['name']}: {row['detail']}")
+    defects = [text for text in defects if text not in warnings]
 
     bakes = tile_sets.measure_bakes(cfg)
     if bakes or tile_sets.atlas_errors:
@@ -1287,9 +1309,10 @@ def check_uvs(
                   str(tile_sets.atlas_errors[:2] or bad[:2] or "verified secondary UV maps"))
     return {
         "stage": "uv",
-        "passed": all(c["passed"] for c in checks),
+        "passed": all(c["passed"] or c.get("advisory") for c in checks),
         "checks": checks,
         "defects": defects,
+        "warnings": warnings,
         "metrics": {
             "totalFaces": total_faces,
             "mappedFaces": mapped_faces,

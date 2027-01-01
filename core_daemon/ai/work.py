@@ -29,7 +29,7 @@ def never() -> bool:
     return False
 
 
-class _Stop:
+class Stop:
     """`stopped` where a `threading.Event` is expected that somebody else sets."""
 
     def __init__(self, stopped: Callable[[], bool]):
@@ -98,7 +98,7 @@ class Outside:
         self.store = store
         self.program = None if program == "auto" else program or None
         self._closed = _open.setdefault(str(store.root), threading.Event()) if store is not None else threading.Event()
-        self.cancel = _Stop(lambda: self._closed.is_set() or stopped())
+        self.cancel = Stop(lambda: self._closed.is_set() or stopped())
         self.project_id = projects.current_project()
         self._say = say
 

@@ -255,6 +255,8 @@ def _collect_declared_joints(state: Model3DState, store: Any = None) -> dict[str
                         rng = rec.get("declaredRange") or rec.get("range")
                         if rec["type"] != "spin" and rng is not None:
                             item["range"] = list(rng)
+                        if "asked" in rec:
+                            item["asked"] = rec["asked"]
                     raw_joints[str(rec["name"])] = item
     return raw_joints
 
@@ -1177,6 +1179,26 @@ def _approved_delivery(ctx, state, qa, hashes):
     return None
 
 
+def _released(state, qa, hashes):
+    """A person's decision to keep the files they were shown in spite of what the delivery check found in exactly these files."""
+    last = next((row for row in reversed(state.get("history") or []) if row.get("node") == "qa"), {})
+    release = last.get("release")
+    if not release or not release["lodSha256"] or release["lodSha256"] != hashes or qa.get("lodSha256") != hashes:
+        return None
+    return release
+
+
+def _unmet(state, qa=None):
+    """What a released model does not fulfil, by the name of the check. Goes with it into the library."""
+    from . import assembly_review
+
+    verdict = state.get("verdict") or {}
+    rows = ["highpoly"] if verdict and not assembly_review.approved(verdict) else []
+    if qa is not None:
+        rows += [str(row["check"]) for row in [*(qa.get("faults") or []), *(qa.get("notRun") or [])]]
+    return list(dict.fromkeys(rows))
+
+
 def arc(state: Model3DState) -> dict[str, Any]:
     """Store the assembled highpoly master as v1 asset in the library (idempotent via ctx.once)."""
     ctx = gates.context()
@@ -1232,7 +1254,7 @@ def arc(state: Model3DState) -> dict[str, Any]:
             operation={
                 "kind": "highpoly_master",
                 **({"masterOnly": True} if standalone else {}),
-                **({"userApproval": approval} if approval else {}),
+                **({"userApproval": approval, "unmet": _unmet(state)} if approval else {}),
                 "version": 1,
                 "assetType": asset_type,
                 "runId": ctx.run_id,
@@ -2712,8 +2734,11 @@ def review_qa(state: Model3DState) -> InterruptRequest:
     if not qa_block.get("passed") and any(f.get("fix") == "retopo" for f in faults):
         options.append({"action": "revise", "label": tr("回到重拓扑修复"), "style": "secondary", "refusesNote": True})
     options.append({"action": "abort", "label": tr("停止"), "style": "danger"})
+    # Without a person nobody can decide to keep it, and it would stay out of the library unseen.
+    needs_decision = qa_block.get("passed") is False and gates.current() is not None and judge_qa(state)["action"] != "revise"
     return {
         "kind": "form_confirm",
+        "personOnly": needs_decision,
         "title": tr("交付体检结果"),
         "summary": summary,
         "items": items,
@@ -2799,6 +2824,13 @@ def validate_qa(decision: ResumeDecision, state: Model3DState) -> None:
         gates.refuse_unused(decision, "note", "selectedParts", "viewportSnips")
 
 
+def say_unseen(ctx, decision, node, step):
+    """The message of a webhook shows neither the model nor what was found, so an answer to it lets the run go on and releases nothing."""
+    if decision.get("sourceChannel") == "webhook":
+        ctx.doubt({"nodeId": node, "what": tr(
+            "这次放行来自 webhook，消息里看不到模型和检查结果，所以未达标的成品没有放进素材库。要入库，请在应用里回到「{step}」，看过后点通过", step=step)})
+
+
 def apply_qa(state: Model3DState, decision: ResumeDecision) -> dict[str, Any]:
     """Apply `qa` gate decision: increment `qaRound` on revise, or emit doubts and set `passed` on approve."""
     qa_round = int(state.get("qaRound") or 0)
@@ -2811,6 +2843,9 @@ def apply_qa(state: Model3DState, decision: ResumeDecision) -> dict[str, Any]:
             "history": [{"node": "qa", "decision": "revise", "round": qa_round}],
         }
 
+    uv = ((qa_block.get("checks") or {}).get("uv") or {}).get("report") or {}
+    for text in uv.get("warnings") or () if gates.current() is not None else ():
+        gates.context().doubt({"nodeId": "qa", "what": tr("UV 提醒，不影响交付：{defect}", defect=text)})
     qa_passed = bool(qa_block.get("passed"))
     if not qa_passed:
         raw_doubts = (decision.get("formValues") or {}).get("doubts")
@@ -2824,9 +2859,16 @@ def apply_qa(state: Model3DState, decision: ResumeDecision) -> dict[str, Any]:
         if ctx is not None:
             for item in doubts:
                 ctx.doubt(item)
+        release = None
+        if ctx is not None:
+            say_unseen(ctx, decision, "qa", tr("交付体检"))
+        if decision.get("sourceChannel") in ("in_app", "desktop_os") and decision.get("interruptId"):
+            release = {"interruptId": decision["interruptId"], "channel": decision["sourceChannel"],
+                       "lodSha256": list(qa_block.get("lodSha256") or [])}
         return {
             "passed": False,
-            "history": [{"node": "qa", "decision": "approve", "round": qa_round, "passed": False}],
+            "history": [{"node": "qa", "decision": "approve", "round": qa_round, "passed": False,
+                         **({"release": release} if release else {})}],
         }
 
     overall_passed = False if state.get("passed") is False else True
@@ -3050,7 +3092,9 @@ def pack(state: Model3DState) -> dict[str, Any]:
     # independent LOD export. Partial runs retain the original package UI.
     level_files = None
     approval = _approved_delivery(ctx, state, qa_record, staged_hashes)
-    intermediate = state.get("passed") is False and not approval
+    release = _released(state, qa_record, staged_hashes)
+    intermediate = state.get("passed") is False and not approval and not release
+    unmet = _unmet(state, qa_record) if approval or release else []
     if ((state.get("passed") is True or approval) and qa_record.get("passed") is True
             and qa_record.get("lodSha256") == staged_hashes
             and (qa_record.get("checks") or {}).get("lod", {}).get("status") == "passed"
@@ -3071,6 +3115,8 @@ def pack(state: Model3DState) -> dict[str, Any]:
                 **({"lodFiles": level_files} if level_files else {}),
                 **({"workflowIntermediate": True} if intermediate else {}),
                 **({"userApproval": approval} if approval else {}),
+                **({"release": release} if release else {}),
+                **({"unmet": unmet} if unmet else {}),
                 "version": 2,
                 "runId": ctx.run_id,
                 "engines": engines,
@@ -3087,6 +3133,8 @@ def pack(state: Model3DState) -> dict[str, Any]:
         pack_once_key += ":" + ":".join(staged_hashes[1:])
     if approval:
         pack_once_key += ":approved:" + approval["interruptId"]
+    if release:
+        pack_once_key += ":released:" + release["interruptId"]
     if intermediate:
         # A later accepted run may produce the same LOD0 after fixes to
         # colliders, texture sidecars or checks. It must still promote it.

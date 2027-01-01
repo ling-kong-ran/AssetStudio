@@ -37,7 +37,7 @@ from ..store import Problem
 from . import dependencies, files, gates, positions, procs, registry
 from . import policy as policy_rules
 from .checkpointer import close_saver, delete_thread, drop_checkpoint, open_saver
-from .records import RETURNING
+from .records import AHEAD, RETURNING
 from .types import (
     LIVE_STATUSES, TERMINAL_STATUSES, Cancelled, Doubt, GraphSpec, RunKind, WorkflowDefinition, WorkflowPolicy,
 )
@@ -135,6 +135,8 @@ def _elapsed(intervals: list[tuple[float, float]]) -> float:
 
 # Approximate working set of one agent with a Blender instance, in GiB.
 WORKER_GIB = 2.5
+# What a step in progress takes on average when some of them only wait for a model: an agent program alone is about 0.3.
+SEAT_GIB = 1.0
 
 
 def workers_for(memory_gb: float | None) -> int:
@@ -143,13 +145,19 @@ def workers_for(memory_gb: float | None) -> int:
     return min(const("together.agents"), 4 if memory_gb is None else max(2, int(memory_gb / WORKER_GIB)))
 
 
+def seats_for(memory_gb: float | None) -> int:
+    """How many steps run at once, those that only wait for an answer (`NodeSpec.waits`) among them. `workers_for` says how many of
+    them may be of the other sort."""
+    return min(const("together.agents"), 4 if memory_gb is None else max(workers_for(memory_gb), int(memory_gb / SEAT_GIB)))
+
+
 class _TakeTurns:
     """Work queue that hands out one task per run tree in turn instead of first come, first served, and never more than `most()` at
     a time: that number may change while the work goes on."""
 
     def __init__(self, most: Callable[[], int]) -> None:
-        self._most, self._at_work = most, 0
-        self._ready: OrderedDict[str, deque[Callable[[], None]]] = OrderedDict()
+        self._most, self._at_work, self._returning = most, 0, 0
+        self._ready: OrderedDict[str, deque[Any]] = OrderedDict()
         self._cond = threading.Condition()
         self._closed = False
 
@@ -161,18 +169,57 @@ class _TakeTurns:
     def get(self) -> Callable[[], None] | None:
         """The next task, or None once the queue is closed. Whoever took one says `done()` afterwards."""
         with self._cond:
-            while not self._closed and (not self._ready or self._at_work >= self._most()):
+            while not self._closed and (not self._ready or self._returning or self._at_work >= self._most()):
                 self._cond.wait()
             if self._closed:
                 return None
+            return self._pop()
+
+    def _pop(self) -> Any:
+        self._at_work += 1
+        tree, tasks = next(iter(self._ready.items()))
+        task = tasks.popleft()
+        if tasks:
+            self._ready.move_to_end(tree)
+        else:
+            del self._ready[tree]
+        self._cond.notify_all()
+        return task
+
+    def at_once(self) -> bool:
+        """Take a place if one is free and nobody waits for it."""
+        with self._cond:
+            if self._ready or self._at_work >= self._most():
+                return False
             self._at_work += 1
-            tree, tasks = next(iter(self._ready.items()))
-            task = tasks.popleft()
-            if tasks:
-                self._ready.move_to_end(tree)
-            else:
-                del self._ready[tree]
-            return task
+            return True
+
+    def wait(self, tree: str, check: Callable[[], None]) -> None:
+        """Take a place when it is this caller's turn. `check` raises once the caller is not to go on."""
+        ticket = object()
+        with self._cond:
+            self._ready.setdefault(tree, deque()).append(ticket)
+            try:
+                while self._at_work >= self._most() or next(iter(self._ready.values()))[0] is not ticket:
+                    self._cond.wait(0.5)
+                    check()
+            except BaseException:
+                self._ready[tree].remove(ticket)
+                if not self._ready[tree]:
+                    del self._ready[tree]
+                self._cond.notify_all()
+                raise
+            self._pop()
+
+    def back(self) -> None:
+        """Take the place again that `done` gave up, before any task that has not begun."""
+        with self._cond:
+            self._returning += 1
+            while not self._closed and self._at_work >= self._most():
+                self._cond.wait(0.5)
+            self._returning -= 1
+            self._at_work += 1
+            self._cond.notify_all()
 
     def done(self) -> None:
         with self._cond:
@@ -236,6 +283,7 @@ class RunCtx:
         self.component_id: str | None = run.get("component_id")
         self.node_id: str = run.get("current_node") or ""
         self.cancel = cancel
+        self.has_room = False
 
     @property
     def records(self):
@@ -279,6 +327,27 @@ class RunCtx:
     def check_cancelled(self) -> None:
         if self.cancel.is_set():
             raise Cancelled()
+
+    def room(self, needed: bool) -> None:
+        """Steps in a row that need memory keep their place; a step that waits for an answer, or the end of the work, gives it back."""
+        if needed and not self.has_room:
+            self.runtime.take_room(self)
+        elif self.has_room and not needed:
+            self.runtime.leave_room()
+        self.has_room = needed
+
+    def start_children(self, specs: list[dict[str, Any]]) -> None:
+        self.runtime._start_ahead(self.run_id, AHEAD + gates.task_id(), specs)
+
+    def stop_started(self, graph: str, key: str) -> None:
+        self.runtime._stop_ahead(self.run_id, graph, key)
+
+    def peek_started(self, graph: str, key: str) -> dict[str, Any]:
+        return self.runtime._peek_ahead(self.run_id, graph, key)
+
+    def awaited(self) -> bool:
+        part = self.records.run(self.run_id)
+        return not (self.runtime._ahead(part) and self.records.run(part["parent_run_id"])["status"] in ("queued", "running"))
 
     def emit(self, kind: str, payload: dict[str, Any], node_id: str | None = None) -> None:
         self.runtime._emit(self.run_id, kind, payload, node_id or self.node_id or None)
@@ -429,6 +498,8 @@ class WorkflowRuntime:
         self._listeners: set[tuple[str, asyncio.AbstractEventLoop, asyncio.Queue]] = set()
         self._given = workers
         self._queue = _TakeTurns(self.workers)
+        self._rooms = _TakeTurns(lambda: self._given or workers_for(total_memory_gb()))
+        self._resting = 0
         self._closing = False
         # Started with the tasks: an app that is built but never runs a workflow holds no threads.
         self._threads: list[threading.Thread] = []
@@ -617,14 +688,44 @@ class WorkflowRuntime:
 
     def workers(self) -> int:
         """How many steps may run at once. Asked for every task, so what a person changes in the settings counts from the next one on."""
-        return self._given or workers_for(total_memory_gb())
+        return self._given or seats_for(total_memory_gb())
 
-    def _submit(self, task: Callable[[], None], tree: str) -> None:
+    def _enough_threads(self) -> None:
         with self._lock:
-            while len(self._threads) < self.workers() and not self._closing:
+            while len(self._threads) < self.workers() + self._resting and not self._closing:
                 self._threads.append(threading.Thread(target=self._worker, name=f"workflow-{len(self._threads)}", daemon=True))
                 self._threads[-1].start()
+
+    def _submit(self, task: Callable[[], None], tree: str) -> None:
+        self._enough_threads()
         self._queue.put(tree, task)
+
+    def take_room(self, ctx: RunCtx) -> None:
+        """A place for steps that may start Blender or hold a large model. While the run waits for one, its worker serves another."""
+        if self._rooms.at_once():
+            return
+        began, told = time.monotonic(), False
+
+        def check() -> None:
+            nonlocal told
+            ctx.check_cancelled()
+            if not told and time.monotonic() - began > 10:
+                told = True
+                ctx.log(tr("等其他占内存的步骤做完再开始"))
+
+        with self._lock:
+            self._resting += 1
+        self._enough_threads()
+        self._queue.done()
+        try:
+            self._rooms.wait(self._root(ctx.run_id), check)
+        finally:
+            self._queue.back()
+            with self._lock:
+                self._resting -= 1
+
+    def leave_room(self) -> None:
+        self._rooms.done()
 
     def _worker(self) -> None:
         while True:
@@ -704,6 +805,7 @@ class WorkflowRuntime:
                 with use_locale(run.get("locale")):
                     self._fail(run_id, exc, ctx.node_id)
         finally:
+            ctx.room(False)
             gates.reset_context(token)
 
     def _recovery_payload(self, graph, cfg: dict[str, Any], run: dict[str, Any]) -> Any:
@@ -892,6 +994,7 @@ class WorkflowRuntime:
             cols["final_asset_id"] = digest["assetId"]
         if not self._set(run["run_id"], "completed", expect=["running"], error=None, **cols):
             return
+        self._drop_parts([part for part in self.records.children(run["run_id"]) if self._ahead(part)])  # nobody will ask for them
         run = self._need(run["run_id"])
         if run["parent_run_id"]:
             self._child_finished(run)
@@ -907,7 +1010,7 @@ class WorkflowRuntime:
         if plan := item.value.get("plan"):
             # A returning sibling may be waiting for an input and appear in a later interrupt of this step.
             for part in self.records.children(run_id):
-                if self._returning(part) and part["child_key"] in plan:
+                if (self._returning(part) or self._ahead(part)) and part["child_key"] in plan:
                     self.records.take_over(run_id, part["graph"], part["child_key"], link)
         opened = [self.records.child(link, spec["key"])
                   or self.records.take_over(run_id, spec["graph"], spec["key"], link)
@@ -919,6 +1022,41 @@ class WorkflowRuntime:
     def _returning(part: dict[str, Any]) -> bool:
         """Whether the run above this part is on its way back to the wait it belongs to."""
         return (part["parent_interrupt_id"] or "").startswith(RETURNING)
+
+    @staticmethod
+    def _ahead(part: dict[str, Any]) -> bool:
+        """Whether the part was started before any wait has asked for it."""
+        return (part["parent_interrupt_id"] or "").startswith(AHEAD)
+
+    @_tree_control
+    def _start_ahead(self, run_id: str, link: str, specs: list[dict[str, Any]]) -> None:
+        """Put parts to work while the step that starts them goes on. Repeating the step finds the same parts."""
+        run = self._need(run_id)
+        if run["status"] != "running":
+            raise Cancelled()
+        for spec in specs:
+            child = self.records.child(link, spec["key"])
+            if child is None:
+                child = self._create_child(run, link, spec)
+            if self.records.once_get(run_id, self._began(child)) is None:
+                self.records.once_done(run_id, self._began(child), link)
+            if child["status"] == "queued" and self._stale(child):
+                self._dispatch(child["run_id"], _RECOVER)
+
+    @staticmethod
+    def _began(part: dict[str, Any]) -> str:
+        """Where the run notes which step started the part. Going back to that step or an earlier one forgets it, like all notes."""
+        return "started-ahead:" + part["run_id"]
+
+    def _peek_ahead(self, run_id: str, graph: str, key: str) -> dict[str, Any]:
+        part = next((part for part in self.records.children(run_id)
+                     if self._ahead(part) and part["graph"] == graph and part["child_key"] == key), None)
+        return self._graph(part).get_state(self._config(part["run_id"])).values if part else {}
+
+    @_tree_control
+    def _stop_ahead(self, run_id: str, graph: str, key: str) -> None:
+        self._drop_parts([part for part in self.records.children(run_id)
+                          if self._ahead(part) and part["graph"] == graph and part["child_key"] == key])
 
     def _drop_parts(self, parts: list[dict[str, Any]]) -> None:
         """Stop parts whose wait is no longer on the timeline of their run, and take back what they noted."""
@@ -1239,7 +1377,8 @@ class WorkflowRuntime:
         if children:
             waited = [(self.records.child(self._link(item), spec["key"]), spec.get("required"))
                       for item in snapshot.interrupts if self._is_wait(item) for spec in item.value["children"]]
-            for child, required in [*waited, *((child, False) for child in children if self._returning(child))]:
+            for child, required in [*waited, *((child, False) for child in children if self._returning(child)),
+                                    *((child, True) for child in children if self._ahead(child))]:
                 if child and (required or child["status"] not in ("failed", "cancelled") or self._stopped_with(run, child)):
                     pending[child["run_id"]] = child
         claimed = (run["status"] in statuses or self._stale(run)) and self._set(
@@ -1310,6 +1449,8 @@ class WorkflowRuntime:
         """Whether the runs above a part can take a new result of it now; `_parents_wait_again` says what they have to do."""
         closed = self._closed(part) is not None
         while part["parent_run_id"]:
+            if self._ahead(part):  # the run above takes the result up when it gets to its wait
+                return not closed
             run = self._need(part["parent_run_id"])
             if part["parent_interrupt_id"] is None or (self._at_work(run) and not self._returning(part)):
                 return False
@@ -1331,7 +1472,7 @@ class WorkflowRuntime:
         """What the runs above a part have to do to get its new result. One that still stands at its wait goes on waiting; one
         that is past it goes back there and keeps the other parts."""
         moves: list[_Move] = []
-        while part["parent_run_id"]:
+        while part["parent_run_id"] and not self._ahead(part):
             run, link = self._need(part["parent_run_id"]), part["parent_interrupt_id"] or ""
             wait, returning = link.removeprefix(RETURNING), self._returning(part)
             if not (returning and run["status"] in LIVE_STATUSES):  # else it is on its way there
@@ -1414,8 +1555,17 @@ class WorkflowRuntime:
         """Close what the old way left open: questions, and the parts of the waits it no longer passes."""
         run_id, target = move.run["run_id"], move.lineage[move.index]
         passed = {link for point in move.lineage[:move.index] for link in point.waits}
-        self._drop_parts([part for part in self.records.children(run_id)
-                          if part["parent_interrupt_id"] not in (None, *passed, RETURNING + (move.wait or ""))])
+        dropped = []
+        for part in self.records.children(run_id):
+            if part["parent_interrupt_id"] in (None, *passed, RETURNING + (move.wait or "")):
+                continue
+            # Started by a step in front of the one the run goes back to: the wait takes it again, also when it had done so already.
+            began = self.records.once_get(run_id, self._began(part))
+            if began is None or not self._ahead(part) and part["status"] in ("failed", "cancelled"):
+                dropped.append(part)
+            elif not self._ahead(part):
+                self.records.update_run(part["run_id"], parent_interrupt_id=began["value"])
+        self._drop_parts(dropped)
         self.records.cancel_interrupts(run_id)
         self._emit(run_id, "rollback", {
             "nodeId": target.next[0].removeprefix("gate_") if target.next else None,

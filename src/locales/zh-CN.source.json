@@ -20466,6 +20466,7 @@
   "未达标": {
     "text": "未达标",
     "files": [
+      "src/AssetLibraryPanel.tsx",
       "src/workflow/ModelQuality.tsx",
       "src/workflow/WorkflowGraph.tsx",
       "src/workflow/WorkflowTasks.tsx",
@@ -30720,6 +30721,7 @@
   "透光": {
     "text": "透光",
     "files": [
+      "src/materials/MaterialCenter.tsx",
       "src/vfxLabels.ts"
     ]
   },

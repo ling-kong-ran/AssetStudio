@@ -19,6 +19,8 @@ from .types import TERMINAL_STATUSES
 # Stands in front of `parent_interrupt_id` while the parent of a part is on its way back to that wait. The wait is asked anew
 # there and takes the part over. In the database, so that a crash in between loses neither the way nor the parts.
 RETURNING = "returning:"
+# Before the identity of the step that started a part no wait has asked for yet (`gates.start_children`).
+AHEAD = "ahead:"
 
 _RUN_JSON_COLS: dict[str, str] = {
     "policy": "policy_json",
@@ -491,12 +493,13 @@ class Records:
         return _decode_run(row) if row else None
 
     def take_over(self, parent_run_id: str, graph: str, key: str, interrupt_id: str) -> dict[str, Any] | None:
-        """The part a returning parent brings along for this key, from now on a part of the wait `interrupt_id`."""
+        """The part a returning parent brings along for this key, or one it started ahead, from now on a part of the wait
+        `interrupt_id`."""
         with self.write() as db:
             db.execute(
                 "UPDATE workflow_runs SET parent_interrupt_id=? WHERE parent_run_id=? AND graph=? AND child_key=? "
-                "AND substr(parent_interrupt_id, 1, ?)=?",
-                (interrupt_id, parent_run_id, graph, key, len(RETURNING), RETURNING))
+                "AND (substr(parent_interrupt_id, 1, ?)=? OR substr(parent_interrupt_id, 1, ?)=?)",
+                (interrupt_id, parent_run_id, graph, key, len(RETURNING), RETURNING, len(AHEAD), AHEAD))
         return self.child(interrupt_id, key)
 
     def go_back(self, moves: Iterable[tuple[dict[str, Any], str, float | None, str | None]],

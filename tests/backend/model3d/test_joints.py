@@ -110,6 +110,28 @@ def test_hinge_that_collides_partway_reports_its_clear_range(tmp_path):
     assert not any("probably wrong" in w for w in block["warnings"])
 
 
+def test_only_a_range_that_was_not_asked_for_is_reduced_to_what_is_clear(tmp_path):
+    chest_glb = write_glb(tmp_path / "chest.glb", {**_chest_parts(), **WALL})
+    strict, asked, free = (_by_name(_check(chest_glb, {"Lid": {**LID, **extra}}))["Lid"]
+                           for extra in ({}, {"asked": True}, {"asked": False}))
+    for row in (strict, asked):
+        assert row["hits"] and row["declaredRange"] == [-100, 0] and "narrowedFrom" not in row
+    assert not free["hits"] and free["declaredRange"] == free["range"] == strict["range"]
+    assert free["narrowedFrom"] == [-100, 0] and free["narrowedHits"] == strict["hits"]
+    shipped, = joints.package([free])
+    assert shipped["range"] == strict["range"] and shipped["declaredRange"] == [-100, 0] and shipped["asked"] is False
+    # Nothing is left of a turn that is blocked at once: that stays a fault.
+    chest_glb = write_glb(tmp_path / "wrong.glb", _chest_parts())
+    stuck = _by_name(_check(chest_glb, {"Lid": {**LID, "range": [0, 100], "asked": False}}))["Lid"]
+    assert stuck["hits"] and "narrowedFrom" not in stuck
+    # A moved part may not lose any of it.
+    assert joints.keeps_range(free, free) and joints.keeps_range(free, {**free, "range": [-100, 0]})
+    assert not joints.keeps_range(free, {**free, "range": [free["range"][0] + 5, 0]})
+    assert not joints.keeps_range(strict, free) and not joints.keeps_range(strict, {**strict, "declaredRange": [-50, 0]})
+    with pytest.raises(Problem):
+        _check(chest_glb, {"Lid": {**LID, "asked": "no"}})
+
+
 def test_every_joint_of_a_large_model_is_checked_and_the_picture_says_what_it_leaves_out(tmp_path):
     keys = {f"Key_{i}": (box((.1 * i, 0, 0), (.1 * i + .05, .1, .1)), (.1 * i, 0, 0)) for i in range(60)}
     block = _check(write_glb(tmp_path / "keys.glb", keys), {name: {"type": "slide", "axis": "Y", "range": [0, .05]} for name in keys},

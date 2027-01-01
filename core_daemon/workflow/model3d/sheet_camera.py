@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from itertools import product
 from pathlib import Path
 
@@ -95,8 +96,12 @@ def from_draft(sheet, digest):
 
 def surface_reference(sheet):
     if targets := projected(sheet):
-        return (f"Independent projection for {', '.join(targets)} shows geometry, proportions and surface colour "
+        text = (f"Independent projection for {', '.join(targets)} shows geometry, proportions and surface colour "
                 "regions under neutral light. Painted and optical details come from the brief, concept and assigned finishes.")
+        if rows := [row for row in (sheet.get("verdict") or {}).get("details", []) if row["status"] != "yes"]:
+            text += (" The projection does not settle these required details. The brief, the concept and the description of the "
+                     "part do: " + json.dumps({row["detail"]: row["note"] for row in rows}, ensure_ascii=False))
+        return text
     return ""
 
 

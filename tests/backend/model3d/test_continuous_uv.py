@@ -114,7 +114,10 @@ def test_pending_uv_change_is_measured_and_requires_a_separate_explicit_choice(t
         prior["viewReview"] = {"passed": False}
         root = {"inputKind": "concept", "assetType": "rigid_assembly", "built": {"one": prior}, "components": {"one": component},
                 "modulePlan": {"reviewMode": assembly_review.MODE, "palette": palette}}
-        assert prior["checks"]["failedMetrics"] == [["uv", "seam_placement"]]
+        assert prior["checks"]["ok"] and prior["checks"]["metrics"]["uv"]["flatVisibleSeamPct"] > 15
+        # Before check version 4 that share of seams refused the mesh. Such a record can still be repaired.
+        prior["checks"].update(ok=False, failedMetrics=[["uv", "seam_placement"]], issues=["uv: seam_placement"],
+                               faults=[{"id": "module", "what": "uv: seam_placement", "from": "shape"}])
         current = {**prior, "review": {"mode": assembly_review.MODE, "pending": True}}
         current.pop("viewReview")
         root["buildFromByPart"] = {"one": "mat"}

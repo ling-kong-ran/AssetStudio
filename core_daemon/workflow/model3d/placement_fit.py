@@ -243,7 +243,7 @@ def propose(path, report, check, *, seconds=12.0, state=None, bodies=None, regis
     changes = {}
     for record in records:
         if record.get("verified"):
-            for hit in record.get("hits") or []:
+            for hit in record.get("hits") or record.get("narrowedHits") or []:
                 move = _moving_repair(
                     record,
                     hit,
@@ -338,6 +338,8 @@ def _faults(report):
         bad.update(("collision", j["name"], h["with"]) for h in j.get("hits") or [])
         if j["type"] != "fixed" and not j.get("verified"):
             bad.add(("unknown", j["name"]))
+        # Nothing has to change for these, but a place where the part keeps its whole range is better.
+        bad.update(("narrowed", j["name"], h["with"]) for h in j.get("narrowedHits") or [])
     return bad
 
 
@@ -589,7 +591,7 @@ def verified_frame(report, checked, origin, scale):
         if (
             not new.get("verified")
             or new.get("hits")
-            or any(new.get(k) != old.get(k) for k in ("parent", "declaredRange", "type"))
+            or any(new.get(k) != old.get(k) for k in ("parent", "type")) or not joints.keeps_range(old, new)
             or (old.get("axis") is None) != (new.get("axis") is None)
             or (old.get("axis") is not None and not np.allclose(old["axis"], new["axis"], rtol=0, atol=1.0e-7))
         ):
@@ -718,7 +720,7 @@ def resolve_supports(state, report, ctx):
         expected = changes[name]["after"] if name in changes else old.get("parent")
         if (
             new.get("parent") != expected
-            or any(new.get(k) != old.get(k) for k in ("axis", "origin", "declaredRange", "type"))
+            or any(new.get(k) != old.get(k) for k in ("axis", "origin", "type")) or not joints.keeps_range(old, new)
             or name in changes
             and (not new.get("verified") or new.get("hits"))
         ):
@@ -749,7 +751,7 @@ def resolve(state, report, ctx):
     registration = {}
     moves = (
         {}
-        if report.get("ok")
+        if report.get("ok") and not _faults(report)
         else propose(source, report, ctx.check_cancelled, state=state, seconds=18.0, bodies=bodies,
                      registration=registration)
     )

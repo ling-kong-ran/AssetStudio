@@ -234,7 +234,10 @@ class Model3DState(TypedDict, total=False):
     order: list[str]
     partLimit: int | None            # the limit of part types, when the plan uses all of them
     planNotes: str                   # the AI's own remarks on its plan
-    modulePlan: dict[str, Any] | None  # shared palette and structural group titles
+    modulePlan: dict[str, Any] | None  # shared palette and structural group titles. "surfaces" instead of "palette" until they are bound
+    surfaceMatching: dict[str, Any] # {"key", "versions"} of the assignment begun beside a placement correction
+    surfaceMatches: dict[str, Any]  # {"chosen": sample by surface, "own": values of surfaces no sample shows}
+    surfaceStudy: dict[str, Any]     # {"palette", "sources", "versions"} by the marks of the independent concept study
     planFeedback: str | None         # what a person wants changed in the plan
     planRound: int
     sheets: Annotated[dict[str, Sheet], replace_sheets]
@@ -262,6 +265,7 @@ class Model3DState(TypedDict, total=False):
     earlyViews: list[str]               # exact reports already obtained for this first batch
     stagedViews: dict[str, dict[str, Any]]  # private follow-up evidence for the next publication only
     viewRetries: dict[str, int]      # correction attempts for this batch
+    reworks: dict[str, int]          # automatic reworks of a part in the whole run, whoever found the fault
     viewRequests: dict[str, str]     # explicit edits that supersede the pre-edit view
     assemblyFindings: dict[str, list[str]]  # observations on the prior assembly, scoped to the current repairs
     meshComparisons: dict[str, dict[str, Any]]  # approved inputs to re-render during a verified UV precision repair

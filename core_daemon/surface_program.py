@@ -42,7 +42,10 @@ VECTOR_FORMAT = (
     "Strength is in [0,1]. Only the two deltas are signed, each in [-1,1]. "
     "edge uses exposed convex edges and contact uses surface occlusion. "
     "micro is [tone,roughnessVariation,relief], all nonnegative. "
-    "clearcoat is [amount,roughness] in [0,1]. transmission is [amount in 0..1,ior in 1..4]."
+    "clearcoat is [amount,roughness] in [0,1]. transmission is [amount in 0..1,ior in 1..4]. "
+    "Transmission replaces that share of the lit base colour by what is seen behind the surface, multiplied by the base colour and "
+    "by the volume. Other transmissive surfaces are not seen through it. The review views have a dark grey studio behind the model, "
+    "a game has its own scene there. Emission is added to all of it and depends on neither light nor background."
 )
 
 

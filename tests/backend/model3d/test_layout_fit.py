@@ -355,6 +355,20 @@ def test_diagnostics_include_enclosed_negative_space_and_preserve_a_better_previ
     assert "bearing" in fit._blockers(worse, 4.5, camera, report["before"], obs)[0]
 
 
+def test_a_revision_that_puts_the_parts_where_they_are_seen_replaces_the_plan():
+    parts, camera, mask = _fixture()
+    camera["iou"] = 1.
+    places = {"order": list(parts), "components": deepcopy(parts), "camera": camera, "length": 4.5}
+    places["components"]["slider"]["placements"][0]["centerYUp"][1] -= .62
+    state = dict(order=list(parts), components=parts, targetLength=4.5, layoutPrior=places)
+    best, _, report = fit.calibrate(state, mask, camera, lambda: None)
+    assert report["selected"] != "previous" and best != places["components"]
+    before = dict(loss=.389, iou=.82, voidCovered=0.)
+    assert not fit._still_best(before, dict(loss=.287, iou=.80, voidCovered=0.))
+    for worse in (dict(loss=.389, iou=.83, voidCovered=0.), dict(loss=.3, iou=.77, voidCovered=0.), dict(loss=.3, iou=.82, voidCovered=.05)):
+        assert fit._still_best(before, worse)
+
+
 def test_match_visibility_across_camera_candidates_only_when_they_agree():
     parts, camera, _ = _fixture()
     places = bo.placements_of({"components": parts})

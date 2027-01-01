@@ -135,7 +135,7 @@ def _badly_unwrapped() -> tuple:
         pytest.param(_rescaled((0, 2), (1 / 6, 1.0)), {"angle_stretch"}, id="islands_squashed"),
         pytest.param(_rescaled((0, 1, 2), (0.25, 0.25)), {"texel_density_uniformity", "area_distortion"}, id="uneven_density"),
         pytest.param(
-            _badly_unwrapped(), {"every_face_mapped", "island_padding", "packing_efficiency", "seam_placement"},
+            _badly_unwrapped(), {"every_face_mapped", "island_padding"},
             id="unmapped_tight_and_cut",
         ),
     ],
@@ -143,6 +143,13 @@ def _badly_unwrapped() -> tuple:
 def test_uv_check_reports_the_planted_defect(tmp_path: Path, cube: tuple, defects: set[str]) -> None:
     failed = failed_checks(check_uvs(_cube_glb(tmp_path / "cube.glb", *cube), platform="pc"))
     assert defects <= failed and bool(defects) == bool(failed)
+
+
+def test_wasted_space_and_seams_in_sight_are_said_but_refuse_nothing(tmp_path: Path) -> None:
+    bad = check_uvs(_cube_glb(tmp_path / "bad.glb", *_badly_unwrapped()), platform="pc")
+    poor = {c["name"] for c in bad["checks"] if c.get("advisory") and not c["passed"]}
+    assert poor == {"packing_efficiency", "seam_placement"} and len(bad["warnings"]) == 2
+    assert not any(name in text for name in poor for text in bad["defects"]) and bad["defects"]
 
 
 def test_product_delivery_audit_includes_uv_quality(tmp_path: Path) -> None:

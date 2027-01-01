@@ -335,7 +335,7 @@ def preview_transfer(state, cid, prior):
     if (not patch or not review.get("studio") or review.get("passed") is not False
             or not review.get("faults") or any(f["fix"] != "mat" for f in review["faults"])
             or (prior.get("checks") or {}).get("ok") is not True
-            or (state.get("viewRetries") or {}).get(cid, 0) >= gates.context().policy()["maxRework"]):
+            or part_views.spent(state, cid) >= gates.context().policy()["maxRework"]):
         return None
     job = part_views._correction(state, cid, review, review["faults"])
     if (review.get("finishScope") != "local"

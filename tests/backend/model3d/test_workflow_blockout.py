@@ -297,3 +297,24 @@ def test_a_person_may_approve_a_failed_blockout_or_send_it_back_with_a_note():
     assert "planFeedback" not in B.apply_blockout(state, marked)
     marked["itemDecisions"]["overlay"]["note"] = "the gate is missing"
     assert "the gate is missing" in B.apply_blockout(state, marked)["planFeedback"]
+
+
+def test_a_box_around_a_visible_part_does_not_count_as_its_cover():
+    """An open part such as a ring of rocks has a box that encloses what stands in its middle."""
+    def place(key, centre, size):
+        return {"id": key, "centerYUp": centre, "sizeYUp": size}
+
+    camera = {"azimuthDeg": 30, "elevationDeg": 25, "distance": 100, "target": [0, 1, 0],
+              "image": {"aspect": [300, 300], "offset": [.5, .5], "scale": .1}}
+    hut, ring = place("hut", [0, 1, 0], [1, 2, 1]), place("ring", [0, 1.5, 0], [5, 3, 5])
+    corners = B.project_boxes(camera, [hut])[0]
+    hut["imageBox"] = [*corners.min(0).tolist(), *corners.max(0).tolist()]
+    alone, = B.part_deviations(camera, [hut], visibility=True)
+    enclosed, = B.part_deviations(camera, [hut, ring], visibility=True)
+    assert enclosed == alone and not B.deviation_issues([enclosed])
+    # A box in front hides it, whatever its size, and one that has to be elsewhere is still found.
+    wall = place("wall", [1.5, 2, 2.6], [6, 6, .5])
+    covered, = B.part_deviations(camera, [hut, ring, wall], visibility=True)
+    assert covered.get("hidden") and "hidden" in B.deviation_issues([covered])[0]
+    moved, = B.part_deviations(camera, [{**hut, "centerYUp": [1, 1, 0]}, ring], visibility=True)
+    assert B.deviation_issues([moved])

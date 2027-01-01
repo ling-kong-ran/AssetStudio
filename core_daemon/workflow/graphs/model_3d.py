@@ -56,7 +56,8 @@ class ModelRunState(workshop_steps.WorkshopState, Model3DState, total=False):
 def _node(module: ModuleType, node_id: str, label: str, stage: str, *, by: str = "program", saves: str = "",
           redo: str = "", next: str | None = None, routes: tuple[str, ...] = (), hidden: bool = False,
           fn: Callable | None = None, route: Callable | None = None, reads: tuple[str, ...] = (),
-          writes: tuple[str, ...] = (), skills: tuple[str, ...] = (), when: tuple[RunKind, ...] = ALWAYS) -> NodeSpec:
+          writes: tuple[str, ...] = (), skills: tuple[str, ...] = (), when: tuple[RunKind, ...] = ALWAYS,
+          waits: bool = False) -> NodeSpec:
     """A node whose function and optional review, judge, apply and route sit in `module` under the usual names."""
     return NodeSpec(
         id=node_id, label=label, stage=stage, by=by, saves=saves, redo=redo, next=next, routes=routes, hidden=hidden, when=when,
@@ -64,7 +65,7 @@ def _node(module: ModuleType, node_id: str, label: str, stage: str, *, by: str =
         review=getattr(module, f"review_{node_id}", None), judge=getattr(module, f"judge_{node_id}", None),
         apply=getattr(module, f"apply_{node_id}", None), route=route or getattr(module, f"route_{node_id}", None),
         validate_decision=getattr(module, f"validate_{node_id}", None), reads=reads, writes=writes,
-        guided=bool(skills), skills=skills,
+        guided=bool(skills), skills=skills, waits=waits,
     )
 
 
@@ -86,25 +87,30 @@ MAIN_NODES = (
           reads=("made", "editPlan"), writes=("editInspection", "viewBatch")),
     dataclasses.replace(_check, fn=edit_views.check, validate_decision=edit_views.validate_check,
                         apply=edit_views.apply_check, route=edit_views.route_check, routes=("make", "edit_plan")),
-    _node(plan, "intake", tr("入口分流"), "plan", next="split", routes=("wait_parts", "wait_sheets", "arc"), when=DELIVER,
+    _node(plan, "intake", tr("入口分流"), "plan", waits=True, next="split", routes=("wait_parts", "wait_sheets", "arc"), when=DELIVER,
           saves=tr("输入类型、原图"), redo=tr("这一步")),
     _node(plan, "split", tr("确定整体或分件"), "plan", by="ai", next="blockout", routes=("split",),
           when=NEW,
           saves=tr("零件清单"), redo=tr("一次规划"),
-          reads=("built", "viewBatch", "finishComparisons", "deferredViews", "viewRetries"),
+          reads=("built", "viewBatch", "finishComparisons", "deferredViews", "viewRetries", "reworks"),
           writes=("components", "order", "targetLength", "measurement", "projectionSeeds", "pipelineDrawings",
-                  "drawingJobs", "budget", "built", "viewBatch", "finishComparisons", "deferredViews", "viewRetries"),
+                  "drawingJobs", "budget", "built", "viewBatch", "finishComparisons", "deferredViews", "viewRetries", "reworks", "surfaceMatching"),
           skills=("assetstudio-part-sheets/workflow-nodes#split",)),
-    _node(blockout, "blockout", tr("搭粗模"), "plan", next="wait_sheets", routes=("split", "blockout", "wait_views"),
+    _node(blockout, "blockout", tr("搭粗模"), "plan", next="wait_materials", routes=("split", "blockout", "wait_views"),
           when=NEW,
           saves=tr("粗模、对比图"), redo=tr("这一步"),
           reads=("components", "order", "targetLength", "measurement", "sheets"),
           writes=("blockout", "camera", "components", "projectionSeeds")),
+    _node(material_line, "wait_materials", tr("等待材质制作"), "plan", hidden=True, next="bind_materials", when=NEW,
+          reads=("modulePlan", "components", "order", "surfaceMatching"), writes=("surfaceStudy", "surfaceMatches")),
+    _node(material_line, "bind_materials", tr("对应材质与表面"), "plan", waits=True, next="wait_sheets", when=NEW,
+          saves=tr("各表面使用的材质版本"), redo=tr("这一步"),
+          reads=("modulePlan", "surfaceStudy", "surfaceMatches"), writes=("modulePlan",)),
     _node(sheets, "wait_sheets", tr("等待四视图"), "sheets", hidden=True, next="contract",
           when=MODELLING, routes=("make", "blockout", "wait_parts", "wait_sheets"),
           reads=("components", "order", "projectionSeeds", "pipelineDrawings", "modulePlan"),
           writes=("sheets", "projectionSeeds", "drawingJobs", "modulePlan")),
-    _node(plan, "contract", tr("组件契约"), "high", next="wait_parts", saves=tr("高模尺寸、接口和运动轴心"),
+    _node(plan, "contract", tr("组件契约"), "high", waits=True, next="wait_parts", saves=tr("高模尺寸、接口和运动轴心"),
           when=NEW,
           redo=tr("这一步"),
           reads=("components", "order"), writes=("manifestPath", "planWorkers", "draftWorkers", "pairReviews",
@@ -115,11 +121,11 @@ MAIN_NODES = (
                  "modulePlan", "finishLocks", "repaint", "finishBindings", "finishTransfers", "buildFromByPart",
                  "reviewRevisions", "deferredViews", "independentWorkers", "checkEarlyRepairs", "drawingJobs"),
           writes=("built", "earlyViews", "viewBatch", "workQueue", "modulePlan", "reviewRevisions", "finishComparisons",
-                  "deferredViews", "finishBindings", "viewRetries", "drawingJobs", "sheets", "components", "projectionSeeds", "pipelineDrawings", "blockout", "manifestPath")),
+                  "deferredViews", "finishBindings", "viewRetries", "reworks", "drawingJobs", "sheets", "components", "projectionSeeds", "pipelineDrawings", "blockout", "manifestPath")),
     _node(part_views, "wait_views", tr("等待逐件复核"), "high", hidden=True, next="join", routes=("wait_parts", "check"),
           when=MODELLING, reads=("sheets", "built", "viewBatch", "earlyViews", "meshComparisons", "finishComparisons",
                                  "modulePlan", "finishLocks", "deferredViews"),
-          writes=("workQueue", "viewRetries", "built", "editReports", "earlyViews", "meshComparisons", "finishComparisons",
+          writes=("workQueue", "viewRetries", "reworks", "built", "editReports", "earlyViews", "meshComparisons", "finishComparisons",
                   "modulePlan", "finishLocks", "repaint", "finishBindings", "reviewRevisions", "independentWorkers")),
     _node(assemble, "join", tr("装配"), "final", next="iface", saves=tr("整机模型"), redo=tr("这一步"),
           when=NEW,
@@ -134,7 +140,7 @@ MAIN_NODES = (
           when=NEW,
           saves=tr("复核结论"), redo=tr("只重跑复核"),
           reads=("assembly", "interfaces", "renders", "modulePlan", "finishLocks"),
-          writes=("verdict", "repaint", "finishBindings", "finishTransfers", "finishLocks", "reviewRevisions", "meshComparisons"), skills=("assetstudio-modeling/workflow-nodes#highpoly",)),
+          writes=("verdict", "repaint", "finishBindings", "finishTransfers", "finishLocks", "reviewRevisions", "meshComparisons", "reworks"), skills=("assetstudio-modeling/workflow-nodes#highpoly",)),
     _delivery("arc", tr("归档高模"), tr("高模存成第一版母版"), tr("这一步"), "budget", (END,),
           reads=("assembly", "masterOnly", "interfaces", "built", "sheets", "renders", "verdict", "history"), writes=("master", "masterReview")),
     _node(plan, "budget", tr("计算低模面数"), "delivery", next="repair", routes=("split", "wait_sheets"),
@@ -172,13 +178,13 @@ MAIN_NODES = (
 # ---------------------------------------------------------------- drawing child graph
 
 SHEET_NODES = (
-    _node(sheets, "draw", tr("画四视图"), "sheets", by="ai", next="sheetcheck", when=MODELLING,
+    _node(sheets, "draw", tr("画四视图"), "sheets", waits=True, by="ai", next="sheetcheck", when=MODELLING,
           saves=tr("每件的图和校验码"), redo=tr("正在画的那一张"),
           writes=("sheet",)),
-    _node(sheets, "sheetcheck", tr("图面检查"), "sheets", next="blueprint", when=MODELLING, routes=("draw",),
+    _node(sheets, "sheetcheck", tr("图面检查"), "sheets", waits=True, next="blueprint", when=MODELLING, routes=("draw",),
           saves=tr("检查结果"), redo=tr("这一步"),
           reads=("sheet",)),
-    _node(sheets, "blueprint", tr("核对图纸"), "sheets", by="ai", routes=("draw",), when=MODELLING,
+    _node(sheets, "blueprint", tr("核对图纸"), "sheets", waits=True, by="ai", routes=("draw",), when=MODELLING,
           saves=tr("核对结论"), redo=tr("正在核对的那一件"),
           reads=("sheet",), skills=("assetstudio-part-sheets/workflow-nodes#blueprint",)),
 )
@@ -206,7 +212,7 @@ BUILD_NODES = tuple(
 )
 
 MODULE_NODES = (
-    _node(module_build, "module_shape", tr("模块精细建模"), "high", by="ai", next="module_maps", when=NEW,
+    _node(module_build, "module_shape", tr("模块精细建模"), "high", waits=True, by="ai", next="module_maps", when=NEW,
           redo=tr("这一步"), saves=tr("结构定义与部件网格"),
           writes=("drafts", "members"), skills=("assetstudio-modeling/workflow-nodes#module_shape",)),
     _node(module_build, "module_maps", tr("高模材质预览"), "high", next="module_check", when=NEW, redo=tr("这一步"), saves=tr("预览贴图、对照结果"),
@@ -217,6 +223,26 @@ MODULE_NODES = (
           saves=tr("模块检查结果与待复核项"), redo=tr("这一步"),
           reads=("drafts", "previews")),
 )
+
+# ---------------------------------------------------------------- concept material child graph
+
+STUDY_NODES = (
+    _node(material_line, "study_surfaces", tr("从概念图设计材质"), "plan", waits=True, by="ai", next="study_samples", when=NEW,
+          saves=tr("表面参数与命名"), redo=tr("重新设计材质"), writes=("palette", "sources", "round", "revise")),
+    _node(material_line, "study_samples", tr("制作材质样片"), "plan", next="study_review", when=NEW,
+          saves=tr("可编辑材质、贴图与双光照样片"), redo=tr("重做材质样片"),
+          reads=("palette", "sources", "settled"), writes=("palette", "sources", "versions", "settled", "over", "revise")),
+    _node(material_line, "study_review", tr("材质验收"), "plan", waits=True, by="ai", when=NEW, routes=("study_samples",),
+          saves=tr("验收结论与入库版本"), redo=tr("重新验收"),
+          reads=("palette", "sources", "versions", "round", "settled", "over"),
+          writes=("palette", "sources", "versions", "round", "revise", "settled", "over")),
+)
+
+MATCH_NODES = (
+    _node(material_line, "match_surfaces", tr("核对样片与表面"), "plan", waits=True, by="ai", when=NEW,
+          saves=tr("各表面对应的样片"), redo=tr("重新对应"), writes=("chosen", "own")),
+)
+
 
 # ---------------------------------------------------------------- input and digest
 
@@ -519,6 +545,9 @@ def _stage_labels(state: State) -> dict[str, str]:
 
 def _inactive_graphs(state: State) -> frozenset[str]:
     inactive = _inactive_builders(state)
+    if state.get("inputKind") and not (state.get("surfaceStudy") or material_line.studying(state)
+                                       or "surfaces" in (state.get("modulePlan") or {})):
+        inactive |= {"study", "match"}
     sources = (state.get("modulePlan") or {}).get("materialSources")
     if (sources and all("version" in src for src in sources.values())) or (not sources and (
             "module" in inactive or state.get("order") or state.get("context") or state.get("inputKind") in ("edit", "model", "sheet"))):
@@ -576,6 +605,10 @@ registry.register(WorkflowDefinition(
                                        saves=tr("检查结果"), redo=tr("这一步"),
                                        reads=("brief", "files", "views"), writes=("report",)),),
                           output=variant_review.output, parent_node="review_versions"),
+        "study": GraphSpec(name="study", state=material_line.StudyState, entry="study_surfaces", nodes=STUDY_NODES,
+                           output=material_line.study_output, parent_node="wait_materials", started_by="intake"),
+        "match": GraphSpec(name="match", state=material_line.MatchState, entry="match_surfaces", nodes=MATCH_NODES,
+                           output=material_line.match_output, parent_node="wait_materials", started_by="split"),
         "materials": GraphSpec(name="materials", state=material_line.MaterialState, entry="sample_materials",
                                nodes=(_node(material_line, "sample_materials", tr("材质样片"), "sheets", when=NEW,
                                             saves=tr("材质版本、双光照样片与表面绑定"), redo=tr("重做材质样片"),
@@ -589,7 +622,7 @@ registry.register(WorkflowDefinition(
         "module": GraphSpec(name="module", state=module_build.ModuleState, entry="module_shape", nodes=MODULE_NODES,
                             output=module_build.module_output, parent_node="wait_parts"),
         "views": GraphSpec(name="views", state=part_views.ViewState, entry="compare_views",
-                           nodes=(_node(part_views, "compare_views", tr("成模与四视图逐角核对"), "high", by="ai", when=MODELLING,
+                           nodes=(_node(part_views, "compare_views", tr("成模与四视图逐角核对"), "high", waits=True, by="ai", when=MODELLING,
                                         saves=tr("四视图对照与修改依据"), redo=tr("只复核当前部件"),
                                         reads=("sheet", "part", "finishComparison"), writes=("report",)),),
                            output=part_views.output, parent_node="wait_views", progress_by_component=True),

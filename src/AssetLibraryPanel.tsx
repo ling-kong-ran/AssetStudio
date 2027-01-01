@@ -77,6 +77,7 @@ function renderAssetIcon(asset: ProductionAsset) {
 
 function buildSubtitle(asset: ProductionAsset, catShort: string): string {
   const parts: string[] = [];
+  if (asset.unmet?.length) parts.push(t("未达标"));
   if (isMasterAIAsset(asset)) {
     parts.push(t("AI 精雕"));
   } else {

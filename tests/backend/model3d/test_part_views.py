@@ -705,3 +705,37 @@ def test_reassigning_an_edit_goal_cannot_reuse_an_unrelated_sheet_or_a_bad_worke
         raw.update(goals={"piece": {**desired, "source": None, "draw": False}}, remove=["original_0", "original_1"])
         with pytest.raises(ValueError, match="Newly added parts"):
             edit_views.design(raw, state["editOriginal"]["parts"])
+
+
+def _row(fix, priority=None):
+    return {"status": "change", "fix": fix, "note": f"{fix} {priority}", **({"priority": priority} if priority else {})}
+
+
+@pytest.mark.parametrize("top,right,later,left", [
+    (_row("shape", "minor"), _row("mat", "minor"), False, {"minor": 2}),
+    (_row("shape", "major"), _row("mat", "minor"), False, {"faults": 1, "minor": 1}),
+    (_row("mat", "critical"), _row("mat", "minor"), False, {"faults": 1, "minor": 1}),
+    (_row("mat", "critical"), _row("mat", "minor"), True, {"later": 1, "minor": 1}),
+    (_row("mat", "major"), _row("shape", "major"), True, {"faults": 2}),  # built again anyway: both go along
+    (_row("mat"), _row("shape", "minor"), True, {"later": 1, "minor": 1}),
+    (_row("mat"), _row("shape"), False, {"faults": 2}),  # a record from before there were priorities
+])
+def test_only_what_needs_another_mesh_sends_a_part_back(top, right, later, left):
+    found = part_views.verdict({"views": {**observations(), "top": top, "right": right}, "surfacesLater": later})
+    assert {k: len(found[k]) for k in ("faults", "minor", "later") if found.get(k)} == left
+    assert found["passed"] is ("faults" not in left)
+
+
+def test_priority_belongs_to_a_change_and_is_one_of_the_known_values():
+    for row in ({**_row("shape"), "priority": "tiny"}, {"status": "match", "note": "same", "priority": "minor"}):
+        with pytest.raises(ValueError, match="priority"):
+            part_views.verdict({"views": {**observations(), "top": row}})
+
+
+def test_reworks_of_a_part_add_up_over_batches_and_a_released_part_is_not_a_passed_one():
+    state = {"viewRetries": {"a": 1}, "reworks": {"a": 1, "b": 2}}
+    assert part_views.counted(state, {"a": 2}) == {"a": 2, "b": 2}
+    assert part_views.counted({"reworks": {"a": 1}}, {"a": 1}) == {"a": 2}  # the next batch starts its own count
+    assert part_views.spent({"viewRetries": {"a": 2}}, "a") == 2  # an older run
+    assert part_views.released({"passed": False, "handedOn": True})
+    assert not part_views.released({"passed": False}) and not part_views.released({"passed": True, "handedOn": True})

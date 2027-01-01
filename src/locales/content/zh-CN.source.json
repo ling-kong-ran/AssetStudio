@@ -559,6 +559,11 @@
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
     ]
   },
+  "整机复核没通过时自动返工几次": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
   "明暗亮度": {
     "sources": [
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
@@ -632,6 +637,11 @@
   "本机离线推理（Ollama / LM Studio）": {
     "sources": [
       "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
+    ]
+  },
+  "材质和建模规划同时做，返工次数用完后规划通常还没好，这段时间接着改不耽误后面的步骤，但每次都要重新制样和验收，要花额度。规划一好就停下，用上一次的样片。返工次数设为 0 时不改": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
     ]
   },
   "条": {
@@ -725,6 +735,11 @@
     ]
   },
   "每次都要花时间和生图额度；连着几张都不能用，多半要改要求才行": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
+  "每次都要重做部件、重新装配、渲染和复核，要花几分钟到十几分钟。之后只为缺件、穿模、破口、活动受阻和贴图损坏这类严重问题继续，直到返工次数用完。其余问题记下来交给用户决定": {
     "sources": [
       "core_daemon/data/const.json limits.why"
     ]
@@ -972,6 +987,11 @@
   "要解好几次网格，再烘焙六张贴图，比其他步骤久得多": {
     "sources": [
       "core_daemon/data/const.json limits.why"
+    ]
+  },
+  "规划还没做完时，没通过验收的材质最多修改几次": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
     ]
   },
   "视觉与多模态扩展": {

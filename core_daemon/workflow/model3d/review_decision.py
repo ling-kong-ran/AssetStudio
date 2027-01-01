@@ -9,10 +9,10 @@ Set "visualPass" to a boolean. It reports whether the rendered result meets the 
 requirements, supplied references and locked choices. Generated drawings are evidence, not additional
 user requirements. A score describes correspondence only. It never determines this decision.
 Report each required change in "issues" with the observed discrepancy and its source. If visualPass
-is false, identify what failed or which required evidence is missing. An issue requires correction
-unless explicitly marked "optional": true. Only an enhancement beyond the requirements, with
-"kind": "other", "priority": "minor" and "from": "mat" or "shape", can be optional. It is shown to
-the user without applying a patch. Defects, unmet requests and missing features are never optional.
+is false, identify what failed or which required evidence is missing. An issue with "kind": "other" and
+"priority": "minor" is kept in the list the user gets, and no part is made again for it. It cannot explain
+a false visualPass or a missing feature. Every other issue, also one without kind or priority, requires
+correction. "optional": true marks a minor "mat" or "shape" issue as an enhancement beyond the requirements.
 """
 
 
@@ -33,6 +33,11 @@ def optional(issue: dict) -> bool:
         raise ValueError("issue.priority must be one of " + ", ".join(PRIORITIES))
     return (issue.get("optional") is True and issue.get("kind") == "other"
             and issue.get("priority") == "minor" and issue.get("from") in ("shape", "mat"))
+
+
+def recorded(issue: dict) -> bool:
+    """A difference seen only from close up stays on the record and sends nothing back. Anything unclassified does."""
+    return optional(issue) or (issue.get("kind") == "other" and issue.get("priority") == "minor")
 
 
 def accepted(review: dict) -> bool:

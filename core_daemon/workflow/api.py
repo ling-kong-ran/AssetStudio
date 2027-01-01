@@ -195,7 +195,8 @@ def _definition_shape(defn) -> dict[str, Any]:
                     yield from destinations(above[graph.parent_node], specs[above[graph.parent_node].name][graph.parent_node])
             elif target in children:
                 for child in children[target]:
-                    yield child, child.entry
+                    # One that began earlier is only joined here.
+                    yield (graph, target) if child.started_by else (child, child.entry)
             else:
                 yield graph, target
 
@@ -213,15 +214,25 @@ def _definition_shape(defn) -> dict[str, Any]:
             elif node and key != spec.id:
                 yield key
 
-    order = {n.id: i for i, n in enumerate(n for stage in defn.stages for graph in defn.graphs.values()
-                                           for n in graph.nodes if n.stage == stage.id and not n.hidden)}
+    def in_order():
+        """Every step, those of a graph that began earlier before the step where it is joined."""
+        for graph in defn.graphs.values():
+            for n in graph.nodes:
+                for child in children.get(n.id, ()):
+                    if child.started_by:
+                        yield from child.nodes
+                yield n
+
+    steps = list(dict.fromkeys(n.id for stage in defn.stages for n in in_order() if n.stage == stage.id and not n.hidden))
+    order = {key: i for i, key in enumerate(steps)}
     listed: set[str] = set()
     for graph in defn.graphs.values():
         for spec in graph.nodes:
             if spec.hidden or spec.id in listed:
                 continue
             listed.add(spec.id)
-            edges = list(dict.fromkeys(visible_successors(graph, spec)))
+            edges = list(dict.fromkeys([*visible_successors(graph, spec),
+                                        *(g.entry for g in defn.graphs.values() if g.started_by == spec.id)]))
             back = [k for k in edges if order.get(k, 0) < order.get(spec.id, 0)]
             nodes.append({"id": spec.id, "label": spec.label, "stage": spec.stage, "by": spec.by, "when": list(spec.when),
                           "saves": spec.saves, "redo": spec.redo, "canReview": spec.review is not None,

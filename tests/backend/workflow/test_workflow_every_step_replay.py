@@ -48,7 +48,7 @@ def test_only_a_detached_child_can_be_replaced_while_coming_back(link):
 ])
 def test_rollback_distinguishes_diagnostics_from_ordinary_work(diagnostic, again, problem):
     trap = Trap()
-    current = SimpleNamespace(trap=trap, row=lambda _: {"graph": "sheet", "child_key": "part"})
+    current = SimpleNamespace(trap=trap, row=lambda _: {"graph": "sheet", "child_key": "part"}, unused=lambda _: False)
     walk = Walk(current, [Place("sheet", "draw", "image")])
 
     def ask(what, *, retry=False):
@@ -70,7 +70,7 @@ def test_rollback_distinguishes_diagnostics_from_ordinary_work(diagnostic, again
 def test_redo_checks_the_current_visit_even_when_a_later_round_requests_more_work(occurrences, expected, extra):
     trap = Trap()
     row = dict(run_id="job", graph="main", child_key="", status="completed")
-    current = SimpleNamespace(trap=trap, row=lambda _: row, tree=lambda: [row],
+    current = SimpleNamespace(trap=trap, row=lambda _: row, tree=lambda: [row], unused=lambda _: False,
                               finished=lambda: [("job", "refine")] * occurrences)
     walk = Walk(current, [Place("main", "refine", BEGIN)])
 

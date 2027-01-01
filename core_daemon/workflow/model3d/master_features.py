@@ -43,7 +43,7 @@ def instruction(items):
     return """
 For this master, also return "features" as a list. Each pending id needs separate visible evidence:
 {"id":"...","view":"...","status":"match|change|unclear","note":"what is visible"}. Use a row name from the
-comparison. For "change" add "fix":"shape" or "mat". An occluded or indistinct feature cannot be confirmed.
+comparison. For "change" add "fix":"shape" or "mat" and "priority" as in the views. An occluded or indistinct feature cannot be confirmed.
 Only for "unclear" add "shot" to inspect that feature again on this exact mesh. A close-up uses
 {"view":"row name","region":[left,top,right,bottom]} in that row's viewer square, coordinates 0..1 from the top left.
 A new direction uses {"azimuth":degrees from +Z toward +X,"elevation":degrees above horizontal} in local axes.
@@ -86,7 +86,7 @@ def read(raw, items, views, *, initial):
                 raise ValueError(f"{key}: describe what prevents inspection in this view")
             value["shot"] = _camera(row.get("shot"), views)
         else:
-            if "shot" in row or set(value) - {"status", "fix", "note"}:
+            if "shot" in row or set(value) - {"status", "fix", "priority", "note"}:
                 raise ValueError(f"{key}: shots are only requested for unclear features on the initial board")
             part_views.observation(key, value)
         result[key] = {"view": view, **value}
@@ -163,7 +163,7 @@ def finish(ctx, state, report, files, question, items, responses, folder, locato
                 "shows that feature's requested camera, in the same viewer, on the same GLB. A checkerboard "
                 "when present shows transmission. Return only "
                 '{"features":[{"id":"...","view":"detail_ID","status":"match|change|unclear","note":"visible evidence"}]}. '
-                'For "change" include "fix":"mat" or "shape". An unclear item cannot pass. '
+                'For "change" include "fix":"mat" or "shape" and "priority":"critical", "major" or "minor". An unclear item cannot pass. '
                 "Previous viewing requests and features: " + json.dumps([requested, remainder], ensure_ascii=False))
         if locator is not None:
             text += (" When the item has a surface ID, the last panel is its locator. The location is projected "
@@ -184,11 +184,13 @@ def finish(ctx, state, report, files, question, items, responses, folder, locato
     data = {"items": items, "responses": responses, "shots": shots}
     proof = {**data, "sha256": _fingerprint(report, data)}
     findings = check(report, proof, part_views.verdict(report, report.get("extraSha256", {})))
-    return {**report, **findings, "featureProof": proof}
+    return {**{k: v for k, v in report.items() if k not in ("minor", "later")}, **findings, "featureProof": proof}
 
 
 def check(report, proof, findings):
     """Recover the exact findings from persisted data, validating close-ups and the original comparison."""
+    from . import part_views
+
     data = {k: proof[k] for k in ("items", "responses", "shots")}
     if _fingerprint(report, data) != proof["sha256"]:
         raise ValueError("feature evidence changed")
@@ -196,7 +198,7 @@ def check(report, proof, findings):
     ids = {i["id"] for i in items}
     if not items or len(ids) != len(items) or set(observations) != ids or set(shots) - ids:
         raise ValueError("incomplete feature evidence")
-    faults = list(findings["faults"])
+    faults = [*findings["faults"], *findings.get("minor", ()), *findings.get("later", ())]
     for item in items:
         key = item["id"]
         row = observations[key]
@@ -209,12 +211,13 @@ def check(report, proof, findings):
         if row["status"] == "unclear":
             raise ValueError("feature unresolved")
         if row["status"] == "change":
-            faults.append({"view": row["view"], "fix": row["fix"], "what": f"{item['text']}: {row['note']}"})
-    return {**findings, "faults": faults, "passed": not faults}
+            faults.append(part_views.finding(row["view"], row, f"{item['text']}: {row['note']}"))
+    return {"views": findings["views"], **part_views.sorted_out(faults, report.get("surfacesLater") is True)}
 
 
 def unresolved(component, part):
     """Called only after checking the exact report and its supporting files again."""
     proof = (part.get("viewReview") or {}).get("featureProof") or {}
-    shown = {i["id"]: i for i in proof.get("items", ()) if proof["responses"][i["id"]]["status"] == "match"}
+    shown = {i["id"]: i for i in proof.get("items", ())
+             if proof["responses"][i["id"]]["status"] == "match" or proof["responses"][i["id"]].get("priority") == "minor"}
     return [item["id"] for item in required(component, part) if shown.get(item["id"]) != item]

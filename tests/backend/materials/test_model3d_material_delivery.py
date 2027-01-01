@@ -364,6 +364,19 @@ def test_contact_regressions_are_compared_by_pair_and_exclude_unchanged_geometry
                                        changed, previous, changed) == {"a"}
 
 
+def test_a_change_within_the_measuring_tolerance_is_no_worse_contact():
+    previous, changed = ({key: {"sha256": key + version} for key in "ab"} for version in ("1", "2"))
+    gap = {"kind": "mount_gap", "member": "a", "peer": "b", "gapM": .39, "toleranceM": .11}
+    overlap = {"kind": "penetration", "member": "a", "peer": "b", "penetrationPct": 10.14}
+
+    def worse(before, **after):
+        return assemble.regressed_contacts({"conflicts": [before]}, {"conflicts": [{**before, **after}]},
+                                           ["a"], previous, changed)
+    assert not worse(gap, gapM=.3905) and not worse(gap, gapM=.2)
+    assert not worse(overlap, penetrationPct=10.15)
+    assert worse(gap, gapM=.51) == {"a"} and worse(overlap, penetrationPct=10.7) == {"a"}
+
+
 # ---------------------------------------------------------------- repeating the delivery for one prototype
 
 

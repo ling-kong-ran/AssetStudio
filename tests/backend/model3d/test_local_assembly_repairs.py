@@ -1054,7 +1054,7 @@ def test_proven_surface_transfer_preserves_shape_budget_but_never_extends_the_ro
         monkeypatch.setattr(assemble, "_max_rework", lambda: 2)
         state["reviewRound"] = 1
         state["verdict"] = {"accept": False, "issues": [
-            {"componentId": cid, "from": "shape", "what": "contour"} for cid in state["order"]]}
+            {"componentId": cid, "from": "shape", "what": "contour", "priority": "critical"} for cid in state["order"]]}
         for part in state["built"].values():
             part["attempts"] = 3
         assert assemble.judge_highpoly(state)["action"] == "approve"
